@@ -69,7 +69,7 @@ bool reply_parser_t::try_parse_double(const std::string &s, double &val)
 
 parse_status reply_parser_t::parse_bulk_like(const unsigned char *data, std::size_t length, std::size_t &consumed, reply_t &out, reply_type t)
 {
-    std::size_t s = consumed;
+    const std::size_t s = consumed - 1;// feed 已读过类型字节，失败时连同它一起回滚
     std::string len_str;
     if (!read_line(data, length, consumed, len_str))
     {
@@ -114,7 +114,7 @@ parse_status reply_parser_t::parse_bulk_like(const unsigned char *data, std::siz
 
 parse_status reply_parser_t::parse_collection(const unsigned char *data, std::size_t length, std::size_t &consumed, reply_t &out, unsigned depth)
 {
-    std::size_t s = consumed;
+    const std::size_t s = consumed - 1;// 回滚到集合的类型字节
     std::string len_str;
     if (!read_line(data, length, consumed, len_str))
     {
