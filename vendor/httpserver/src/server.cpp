@@ -10744,12 +10744,11 @@ if(!http_watch_enable)
             httpwatch_memory_monitor(mysqlpool_time);
 
             // Collect thread pool errors
-            if (clientrunpool.error_message.size() > 0)
+            if (auto pool_error = clientrunpool.take_error(); !pool_error.empty())
             {
                 std::unique_lock<std::mutex> logthoollock(log_mutex);
-                error_loglist.push_back(clientrunpool.error_message);
+                error_loglist.push_back(std::move(pool_error));
                 logthoollock.unlock();
-                clientrunpool.error_message.clear();
             }
 
             DEBUG_LOG("pool thread tasknum:%d %d", clientrunpool.gettasknum(), clientrunpool.getlivenum());
