@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <functional>
 #include <string>
 #include "markdown2html.h"
@@ -128,9 +129,11 @@ void markdown2html::parserfile(const std::string &filename)
     md_size = ftell(fp.get());
     fseek(fp.get(), 0, SEEK_SET);
 
-    mdcontent.resize(md_size);
-    md_size = fread((char *)&mdcontent[0], 1, md_size, fp.get());
-    mdcontent.resize(md_size);
+    mdcontent.reserve(static_cast<std::size_t>(md_size) + MD_LOOKAHEAD_PAD);
+    mdcontent.resize_and_overwrite(md_size, [&](char *data, std::size_t size) noexcept {
+        return std::fread(data, 1, size, fp.get());
+    });
+    md_size = static_cast<unsigned int>(mdcontent.size());
     read_offset = 0;
     htmlcontent.clear();
     error_msg.clear();

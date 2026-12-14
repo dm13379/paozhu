@@ -1,5 +1,3 @@
-#include <chrono>
-#include <thread>
 #include "httppeer.h"
 #include "markdown2html.h"
 
@@ -10,11 +8,11 @@ std::string testmarkdown2html(std::shared_ptr<httppeer> peer)
 {
     httppeer &client = peer->get_peer();
     client << "<p>markdown to html</p>";
-    std::unique_ptr<markdown2html> md = std::make_unique<markdown2html>();
-    md->set_tags_class("ul", "cssuldemo");
-    md->set_tags_class("blockquote", "blockquote");
-    md->set_tags_class("table", "table");
-    md->parser(R"(
+    markdown2html md;
+    md.set_tags_class("ul", "cssuldemo");
+    md.set_tags_class("blockquote", "blockquote");
+    md.set_tags_class("table", "table");
+    md.parser(R"(
 <link rel="stylesheet" media="all" href="/assets/dist/css/bootstrap.min.css" />
 
 ## 1 Markdown简介
@@ -138,7 +136,7 @@ blockquote {
 </div>
 
     )");
-    client << md->get_htmlcontent();
+    client << md.htmlcontent;
     return "";
 }
 
