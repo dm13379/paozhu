@@ -369,10 +369,10 @@ else()
       ${CMAKE_CURRENT_SOURCE_DIR}/startup/main_dev.cpp>)
 endif()
 
-add_executable(paozhu
-  ${paozhu_main_src}
-  ${paozhu_srcs}
-)
+# Share every non-entry translation unit and its compile settings with integration tests.
+add_library(paozhu_core OBJECT ${paozhu_srcs})
+add_executable(paozhu ${paozhu_main_src})
+target_link_libraries(paozhu PRIVATE paozhu_core)
 
 # ---- Compile definitions & common options ----
 target_compile_definitions(paozhu_core PUBLIC ASIO_STANDALONE)

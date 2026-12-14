@@ -13,6 +13,7 @@
 # Include paths mirror the paozhu_cli target.
 set(TEST_INCLUDE_DIRS
   "${CMAKE_SOURCE_DIR}"
+  "${CMAKE_SOURCE_DIR}/common"
   "${CMAKE_SOURCE_DIR}/vendor/httpserver/include"
   "${CMAKE_SOURCE_DIR}/viewsrc/include"
   "${CMAKE_SOURCE_DIR}/include"
