@@ -25,6 +25,7 @@
 #include "pg_conn.h"
 #include "sqlite_conn.h"
 #include "dbtypes.hpp"
+#include "generated_file.hpp"
 
 namespace fs = std::filesystem;
 
@@ -84,26 +85,6 @@ bool isparent(const std::string &vval)
     return false;
 }
 
-std::string getgmtdatetime(time_t inputtime = 0)
-{
-    time_t curr_time;
-    if (inputtime == 0)
-    {
-        curr_time = time((time_t *)NULL);
-    }
-    else
-    {
-        curr_time = inputtime;
-    }
-    tm *timeInfo;
-
-    char timestr[30] = {'\0'};
-    timeInfo         = gmtime(&curr_time);
-    strftime(timestr, sizeof(timestr), "%a, %d %b %Y %H:%M:%S GMT", timeInfo);
-
-    std::string temp(timestr);
-    return temp;
-}
 struct table_columns_info_t
 {
     std::string col_name;
@@ -626,6 +607,23 @@ inline std::string normalize_schema_hash_key(const std::string &sql)
     }
 
     return result;
+}
+
+void write_table_schema(const std::string &filename, const std::string &sql)
+{
+    if (fs::exists(filename))
+    {
+        std::ifstream input(filename);
+        if (!input)
+            throw std::runtime_error("Cannot read " + filename);
+        input.exceptions(std::ios::badbit);
+        std::ostringstream previous;
+        previous << input.rdbuf();
+        if (normalize_schema_hash_key(previous.str()) == normalize_schema_hash_key(sql))
+            return;
+    }
+    write_file_if_changed(filename, sql);
+    std::cout << "  Updated: " << filename << std::endl;
 }
 
 bool pg_get_column_info(std::shared_ptr<orm::pg_conn_base> pg_conn, const std::string &table_name, std::vector<table_columns_info_t> &column_info_lists)
@@ -1231,7 +1229,6 @@ enum class protocol_field_type : std::uint8_t
 */
 std::string get_field_type(const table_columns_info_t &tp)
 {
-    // 未使用 (全项目无调用点, 保留备用); 时间类型与生效 switch 路径对齐为 std::string
     std::string a;
     if (tp.col_type == 0x01)
     {
@@ -1315,254 +1312,6 @@ std::string get_field_type(const table_columns_info_t &tp)
     }
     return a;
 }
-
-std::string get_field_type_num_arg(const table_columns_info_t &tp)
-{
-    // 未使用 (全项目无调用点, 保留备用); 字符串语义类型与 get_field_type 对齐, 避免未来误用
-    std::string a;
-    if (tp.col_type == 0x01)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "unsigned char val";
-        }
-        else
-        {
-            a = "char val";
-        }
-    }
-    else if (tp.col_type == 0x02)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "unsigned short val";
-        }
-        else
-        {
-            a = "short val";
-        }
-    }
-    else if (tp.col_type == 0x03)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "unsigned int val";
-        }
-        else
-        {
-            a = "int val";
-        }
-    }
-    else if (tp.col_type == 0x04)
-    {
-        a = "float val";
-    }
-    else if (tp.col_type == 0x05)
-    {
-        a = "double val";
-    }
-    else if (tp.col_type == 0x07)
-    {
-        // TIMESTAMP 生效路径按字符串处理
-        a = "const std::string& val";
-    }
-    else if (tp.col_type == 0x08)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "unsigned long long val";
-        }
-        else
-        {
-            a = "long long val";
-        }
-    }
-    else if (tp.col_type == 0x09)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "unsigned int val";
-        }
-        else
-        {
-            a = "int val";
-        }
-    }
-    else if (tp.col_type == 0x0A || tp.col_type == 0x0B || tp.col_type == 0x0C || tp.col_type == 0x0D)
-    {
-        // DATE/TIME/DATETIME/YEAR 生效路径按字符串处理
-        a = "const std::string& val";
-    }
-    else if (tp.col_type == 0xF6)
-    {
-        a = "double val";
-    }
-    else if (tp.col_type == 0xF9 || tp.col_type == 0xFA || tp.col_type == 0xFB || tp.col_type == 0xFC || tp.col_type == 0xFD || tp.col_type == 0xFE)
-    {
-        // 字符串/BLOB 类生效路径按字符串处理
-        a = "const std::string& val";
-    }
-    return a;
-}
-
-std::string get_field_type_string_arg([[maybe_unused]] const table_columns_info_t &tp)
-{
-    std::string a;
-    a = "const std::string& val";
-    return a;
-}
-
-std::string get_field_type_in_arg(const table_columns_info_t &tp)
-{
-    // 未使用 (全项目无调用点, 保留备用)
-    std::string a;
-    if (tp.col_type == 0x01)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned char>& val";
-        }
-        else
-        {
-            a = "const std::vector<char>& val";
-        }
-    }
-    else if (tp.col_type == 0x02)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned short>& val";
-        }
-        else
-        {
-            a = "const std::vector<short>& val";
-        }
-    }
-    else if (tp.col_type == 0x03)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned int>& val";
-        }
-        else
-        {
-            a = "const std::vector<int>& val";
-        }
-    }
-    else if (tp.col_type == 0x04)
-    {
-        a = "const std::vector<float>& val";
-    }
-    else if (tp.col_type == 0x05)
-    {
-        a = "const std::vector<double>& val";
-    }
-    else if (tp.col_type == 0x07)
-    {
-        // TIMESTAMP 生效路径按字符串处理
-        a = "const std::vector<std::string>& val";
-    }
-    else if (tp.col_type == 0x08)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned long long>& val";
-        }
-        else
-        {
-            a = "const std::vector<long long>& val";
-        }
-    }
-    else if (tp.col_type == 0x09)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned int>& val";
-        }
-        else
-        {
-            a = "const std::vector<int>& val";
-        }
-    }
-    else if (tp.col_type == 0x0A || tp.col_type == 0x0B || tp.col_type == 0x0C || tp.col_type == 0x0D)
-    {
-        a = "const std::vector<std::string>& val";
-    }
-    else if (tp.col_type == 0xF6)
-    {
-        a = "const std::vector<double>& val";
-    }
-    else if (tp.col_type == 0xF9 || tp.col_type == 0xFA || tp.col_type == 0xFB || tp.col_type == 0xFC || tp.col_type == 0xFD || tp.col_type == 0xFE)
-    {
-        a = "const std::vector<std::string>& val";
-    }
-    return a;
-}
-
-std::string get_field_type_in2_arg(const table_columns_info_t &tp)
-{
-    // 未使用 (全项目无调用点, 保留备用)
-    std::string a;
-    if (tp.col_type == 0x01)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned int>& val";
-        }
-        else
-        {
-            a = "const std::vector<int>& val";
-        }
-    }
-    else if (tp.col_type == 0x02)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned short>& val";
-        }
-        else
-        {
-            a = "const std::vector<short>& val";
-        }
-    }
-    else if (tp.col_type == 0x03)
-    {
-    }
-    else if (tp.col_type == 0x04)
-    {
-    }
-    else if (tp.col_type == 0x05)
-    {
-    }
-    else if (tp.col_type == 0x07)
-    {
-    }
-    else if (tp.col_type == 0x08)
-    {
-        if (tp.is_unsigned)
-        {
-            a = "const std::vector<unsigned int>& val";
-        }
-        else
-        {
-            a = "const std::vector<int>& val";
-        }
-    }
-    else if (tp.col_type == 0x09)
-    {
-    }
-    else if (tp.col_type == 0x0A || tp.col_type == 0x0B || tp.col_type == 0x0C || tp.col_type == 0x0D)
-    {
-    }
-    else if (tp.col_type == 0xF6)
-    {
-    }
-    else if (tp.col_type == 0xF9 || tp.col_type == 0xFA || tp.col_type == 0xFB || tp.col_type == 0xFC || tp.col_type == 0xFD || tp.col_type == 0xFE)
-    {
-    }
-    return a;
-}
-//begin number sql
 
 // ============================================================================
 // 通用生成器：字段级 where 便捷函数（AND/OR、null/普通、string/数值模板双版本），
@@ -1951,9 +1700,6 @@ void create_mysql_orm_operate_file(const std::string &prj_root_path, const std::
 
     model_name_info = real_model_name;
     model_name_info.append("_info::meta");
-    n = string_replace(template_content, "{{date}}", getgmtdatetime());
-    if (n == 0)
-        std::cerr << "  [WARN] template placeholder '{{date}}' not found" << std::endl;
     n = string_replace_all(template_content, "typename B_BASE::meta", model_name_info);
     if (n == 0)
         std::cerr << "  [WARN] template placeholder 'typename B_BASE::meta' not found" << std::endl;
@@ -2450,17 +2196,10 @@ void create_mysql_orm_operate_file(const std::string &prj_root_path, const std::
         }
     }
 
-    fp = fopen(template_file.c_str(), "wb");
-    if (fp == NULL)
-    {
-        std::cerr << "[FAIL] ORM write open fail: " << template_file << std::endl;
-        std::exit(1);
-    }
-    fwrite(template_content.data(), 1, template_content.size(), fp);
-    fclose(fp);
+    write_file_if_changed(template_file, template_content);
 }
 
-int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::string &db_tag, const std::string &table_name, const std::string &model_name, const std::vector<orm::field_info_t> &field_array, const std::vector<table_columns_info_t> &table_column_info_lists, DBType db_type)
+std::string create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::string &db_tag, const std::string &table_name, const std::string &model_name, const std::vector<orm::field_info_t> &field_array, const std::vector<table_columns_info_t> &table_column_info_lists, DBType db_type)
 {
 
     std::string modelspath = "models/";
@@ -2873,9 +2612,6 @@ int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::
     filemodelstremcpp << "\n#include \"" << orm_include_path(rmstag, tablenamebase + "_opsql.h") << "\"";
     filemodelstremcpp << "\n#include \"" << orm_include_path(rmstag, tablenamebase + "_base.h") << "\"";
     filemodelstremcpp << "\n#include \"" << model_include_path(rmstag, model_name_obj + ".h") << "\"\n";
-    filemodelstremcpp << "\n/* ";
-    filemodelstremcpp << getgmtdatetime();
-    filemodelstremcpp << " */";
     filemodelstremcpp << "\n/* 如果此文件存在不会自动覆盖，没有则会自动生成。\n*If this file exists, it will not be "
                          "overwritten automatically. If not, it will be generated automatically. */\n";
     filemodelstremcpp << "\n";
@@ -2909,9 +2645,7 @@ int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::
 
     if (!fs::exists(modelfileclasscpp))
     {
-        FILE *ff = fopen(modelfileclasscpp.c_str(), "wb");
-        fwrite(&headtxt[0], headtxt.size(), 1, ff);
-        fclose(ff);
+        write_file_if_changed(modelfileclasscpp, headtxt);
 
         std::cout << " create model .cpp file: \033[1m\033[31m" << modelfileclasscpp << "\033[0m" << std::endl;
     }
@@ -2938,9 +2672,6 @@ int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::
 
     filemodelstremcpp << "\n#include \"" << orm_include_path(rmstag, tablenamebase + "_opsql.h") << "\" \n";
     filemodelstremcpp << "#include \"" << orm_include_path(rmstag, tablenamebase + "_base.h") << "\"\n";
-    filemodelstremcpp << "\n/* ";
-    filemodelstremcpp << getgmtdatetime();
-    filemodelstremcpp << " */";
     filemodelstremcpp << "\n/* 如果此文件存在不会自动覆盖，没有则会自动生成。\n*If this file exists, it will not be "
                          "overwritten automatically. If not, it will be generated automatically. */\n";
     filemodelstremcpp << "\n namespace orm {\n";
@@ -2972,10 +2703,7 @@ int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::
     if (!fs::exists(modelfileclasscpp))
     {
 
-        FILE *ff = fopen(modelfileclasscpp.c_str(), "wb");
-        fwrite(&headtxt[0], headtxt.size(), 1, ff);
-
-        fclose(ff);
+        write_file_if_changed(modelfileclasscpp, headtxt);
         std::cout << " create model .h file: \033[1m\033[31m " << modelfileclasscpp << "\033[0m" << std::endl;
     }
     headtxt.clear();
@@ -3003,12 +2731,7 @@ int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::
     filebasename.append(filebasefilename);
     filebasename.append("_base.h");
 
-    FILE *f = fopen(filebasename.c_str(), "wb");
-    if (!f)
-    {
-        std::cerr << "[FAIL] ORM model write open fail: " << filebasename << std::endl;
-        std::exit(1);
-    }
+    std::string base_content;
     headtxt.append("ORM_");
     headtxt.append(rmstag);
     headtxt.append("_");
@@ -3025,12 +2748,9 @@ int create_orm_model_baseinfo_file(const std::string &prj_root_path, const std::
     headtxt.append(filemodelstremcpp.str());
     filemodelstremcpp.str("");
 
-    // getgmtdatetime
     headtxt += R"(/*
 *This file is auto create from paozhu_cli
-*本文件为自动生成 )";
-    headtxt.append(getgmtdatetime());
-    headtxt += R"(
+*本文件为自动生成
 ***/
 #include <iostream>
 #include <charconv>
@@ -4781,7 +4501,7 @@ namespace )";
         
     )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     filemodelstrem.str("");
@@ -4948,7 +4668,7 @@ struct )";
     filemodelstrem.str("");
     // 头部定义
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     headtxt = "std::string tablename=\"";
     headtxt.append(table_name);
@@ -5218,7 +4938,7 @@ struct )";
     headtxt.append(tablepkname);
     headtxt.append("\";\n}\n");
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -5312,7 +5032,7 @@ struct )";
      }
      )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     if (db_type == DBType::POSTGRESQL || db_type == DBType::SQLITE)
@@ -5402,7 +5122,7 @@ struct )";
 
         )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     std::string insertstring;
@@ -5555,7 +5275,7 @@ struct )";
     insertstrem << "tempsql<<\")\";\n";
     headtxt.append(insertstrem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -5563,7 +5283,7 @@ struct )";
        return tempsql.str();
    } 
    )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     // insert mate
     headtxt = R"(   
@@ -5594,7 +5314,7 @@ struct )";
 
         )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     insertstrem.str("");
@@ -5747,7 +5467,7 @@ struct )";
     insertstrem << "tempsql<<\")\";\n";
     headtxt.append(insertstrem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -5755,7 +5475,7 @@ struct )";
        return tempsql.str();
    } 
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt.clear();
@@ -5798,7 +5518,7 @@ struct )";
 
             )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     insertstrem.str("");
@@ -5953,7 +5673,7 @@ struct )";
     insertstrem << "\t\ttempsql<<\")\";\n\t } \n";
     headtxt.append(insertstrem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -5961,7 +5681,7 @@ struct )";
        return tempsql.str();
    } 
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     ///////////////////
@@ -5982,7 +5702,7 @@ struct )";
 
         )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     std::string updatestring;
@@ -6052,7 +5772,7 @@ struct )";
 
     headtxt.append(" }else{ \n");
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -6100,7 +5820,7 @@ struct )";
 
         )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     std::string update2string;
@@ -6176,7 +5896,7 @@ struct )";
     }
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -6191,7 +5911,7 @@ struct )";
         return tempsql.str();
    } 
    )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     ////////////////////////////////////////////////////////////////////////////////////
@@ -6269,7 +5989,7 @@ struct )";
     headtxt += "    return tempsql.str();\n";
     headtxt += "   } \n";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     ////////////////////////////////////////////////////////////////////////////////////
@@ -6456,7 +6176,7 @@ struct )";
 
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     update2strem.str("");
 
@@ -6713,7 +6433,7 @@ struct )";
     }
 
     headtxt.append("\n return tempsql.str();\n}\n");
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     update2strem.str("");
 
@@ -6760,7 +6480,7 @@ struct )";
             for(jj=0;jj<keypos.size();jj++){
                 switch(keypos[jj]){
         )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     update2strem.str("");
@@ -6822,7 +6542,7 @@ struct )";
 
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -6835,7 +6555,7 @@ struct )";
    }   
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     ///////////////////////////////////////////////////////////////////////////////////////
     headtxt = R"(
@@ -6879,7 +6599,7 @@ struct )";
         for(jj=0;jj<keypos.size();jj++){
             switch(keypos[jj]){
         )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     update2strem.str("");
@@ -6945,7 +6665,7 @@ struct )";
 
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -6958,7 +6678,7 @@ struct )";
    }   
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     /////////////////////////////////////////////////////////////////////////////////////
@@ -6969,7 +6689,7 @@ struct )";
 
         )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     std::ostringstream jsonstrem;
@@ -7037,7 +6757,7 @@ struct )";
     headtxt.append(jsonstrem.str());
     headtxt.append("tempsql<<\"}\";\n");
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -7046,7 +6766,7 @@ struct )";
    }   
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     ///////////////////////////////////////////////
     headtxt = R"(
@@ -7090,7 +6810,7 @@ struct )";
         for(jj=0;jj<keypos.size();jj++){
             switch(keypos[jj]){
         )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     update2strem.str("");
@@ -7158,7 +6878,7 @@ struct )";
 
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -7171,7 +6891,7 @@ struct )";
    }   
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     //////////////////////////////////////////////
     // from_json
@@ -7420,7 +7140,7 @@ struct )";
         }
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     //////////////////////////////////////////////
     // set_val
@@ -7441,7 +7161,7 @@ struct )";
     )";
     headtxt.append(filemodelstrem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     filemodelstrem.str("");
     headtxt.clear();
 
@@ -7451,7 +7171,7 @@ struct )";
    } 
     )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     //////////////////////////////////////////////
@@ -7508,7 +7228,7 @@ struct )";
         for(jj=0;jj<keypos.size();jj++){
             switch(keypos[jj]){
         )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     update2strem.str("");
@@ -7578,7 +7298,7 @@ struct )";
 
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -7593,7 +7313,7 @@ struct )";
    }   
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     ///////////////////////////////////////////////
@@ -7654,7 +7374,7 @@ struct )";
             
             switch(keypos[jj]){
         )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     update2strem.str("");
@@ -7725,7 +7445,7 @@ struct )";
 
     headtxt.append(update2strem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     headtxt = R"(
@@ -7740,7 +7460,7 @@ struct )";
    }   
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     //////////////////////////////////////////////////////////
@@ -7781,7 +7501,7 @@ struct )";
         headtxt.append(" void setPK(long long val){  data." + tablepkname + "=val;} \n");
     }
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     std::ostringstream getsetstrem;
@@ -7882,7 +7602,7 @@ struct )";
 
     headtxt.append(getsetstrem.str());
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     headtxt = model_info_name + "::meta getnewData(){\n \t struct ";
     headtxt += model_info_name + "::meta newdata;\n\t return newdata; \n} \n";
@@ -7892,7 +7612,7 @@ struct )";
     headtxt.append(model_info_name);
     headtxt.append("::meta> getRecord(){\n \t return record; \n} \n");
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     //////////////////////////////////////////////
 
@@ -8036,7 +7756,7 @@ struct )";
 
     if (headtxt.size() > 0)
     {
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
     }
 
@@ -8098,7 +7818,7 @@ struct )";
         for(jj=0;jj<keypos.size();jj++){
             switch(keypos[jj]){
         )";
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
 
         update2strem.str("");
@@ -8168,7 +7888,7 @@ struct )";
 
         headtxt.append(update2strem.str());
 
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
 
         headtxt = R"(
@@ -8186,7 +7906,7 @@ struct )";
    }   
    )";
 
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
 
         ///////////////////////////////////////////////
@@ -8249,7 +7969,7 @@ struct )";
             
             switch(keypos[jj]){
         )";
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
 
         update2strem.str("");
@@ -8320,7 +8040,7 @@ struct )";
 
         headtxt.append(update2strem.str());
 
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
 
         headtxt = R"(
@@ -8337,7 +8057,7 @@ struct )";
    }   
    )";
 
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
     }
     headtxt.clear();
 
@@ -8575,7 +8295,7 @@ struct )";
     }
     if (headtxt.size() > 0)
     {
-        fwrite(&headtxt[0], headtxt.size(), 1, f);
+        base_content.append(headtxt);
         headtxt.clear();
     }
     ///////////////////////////////////////////////////////
@@ -8622,7 +8342,7 @@ struct )";
         return result;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     ////////////////////////////////////////////////////////////
     headtxt += R"(
@@ -8720,7 +8440,7 @@ struct )";
         return result;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     ///////////////////////////////////
     //get_cols_vecs
@@ -8766,7 +8486,7 @@ struct )";
         return result;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     ////////////////////////////////////////////////////////////
     //get_vec_cols
@@ -8865,7 +8585,7 @@ struct )";
         return result;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     /////////////////////////////
     //get_vec_col
@@ -8900,7 +8620,7 @@ struct )";
         return result;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     ////////////////////////////////////////////////////////////
     //get_vec_col
@@ -8965,7 +8685,7 @@ struct )";
         return result;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
     /////////////////////////////
     //get_col_to_strs
@@ -9038,7 +8758,7 @@ struct )";
         return temp;
     }
     )";
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
+    base_content.append(headtxt);
     headtxt.clear();
 
     //////////////////////////////////////////
@@ -9059,105 +8779,46 @@ struct )";
 #endif
    )";
 
-    fwrite(&headtxt[0], headtxt.size(), 1, f);
-    headtxt.clear();
-
-    fclose(f);
+    base_content.append(headtxt);
+    write_file_if_changed(filebasename, base_content);
 
     std::cout << " create table metainfo file: \033[1m\033[31m" << filebasename << "\033[0m" << std::endl;
-    return 0;
+    return model_name_obj;
 }
 
 // orm.h 汇总入口按"磁盘文件为准"自愈重建:
 // 只保留目标头文件仍存在的 #include 条目 (表被删除、tag 改库后遗留的失效条目会被剔除),
 // 新条目仅在模型头文件确实已生成时才追加, 避免悬空 include 导致编译失败。
-void addhfiletoormfile(const std::string &prj_root_path, const std::string &modelname, const std::string &rmstag, DBType /**/)
+void write_orm_index(const std::string &root, std::set<std::string> headers)
 {
-    std::string root = prj_root_path;
-    if (root.empty() || root.back() != '/')
-    {
-        root.push_back('/');
-    }
-    std::string ormfilename = root + "orm/orm.h";
-
-    std::string s;
-    FILE *f = fopen(ormfilename.c_str(), "rb");
-    if (f != NULL)
-    {
-        fseek(f, 0, SEEK_END);
-        long const size = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (size > 0)
-        {
-            s.resize(static_cast<size_t>(size));
-            size_t nread = fread(&s[0], 1, s.size(), f);
-            s.resize(nread);
-        }
-        fclose(f);
-    }
-
-    std::string real_model_name = modelname;
-    colname_first_touper(real_model_name);
-    real_model_name = colname_to_hump(real_model_name);
-    // 相对项目根书写, 不再依赖 -I 里有 models/
-    // 真实项目可能没有那么表名相同，直接从根开始include
-    std::string includename = "\"" + model_include_path(rmstag, real_model_name + ".h") + "\"";
-
+    const fs::path filename = fs::path(root) / "orm/orm.h";
     std::string rebuilt;
-    bool already_listed          = false;
-    const std::string inc_prefix = "#include \"";
-    size_t pos                   = 0;
-    while (pos < s.size())
+    if (fs::exists(filename))
     {
-        size_t eol = s.find('\n', pos);
-        if (eol == std::string::npos)
+        std::ifstream input(filename);
+        if (!input)
+            throw std::runtime_error("Cannot read " + filename.string());
+        input.exceptions(std::ios::badbit);
+        constexpr std::string_view prefix = "#include \"";
+        for (std::string line; std::getline(input, line);)
         {
-            eol = s.size();
-        }
-        std::string line = s.substr(pos, eol - pos);
-        pos              = eol + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t'))
-        {
-            line.pop_back();
-        }
-        if (line.compare(0, inc_prefix.size(), inc_prefix) == 0 && line.size() > inc_prefix.size() + 1 && line.back() == '"')
-        {
-            std::string inc = line.substr(inc_prefix.size(), line.size() - inc_prefix.size() - 1);
-            if (fs::exists(root + inc))
+            line.erase(line.find_last_not_of("\r \t") + 1);
+            if (!line.starts_with(prefix) || line.size() <= prefix.size() + 1 || !line.ends_with('"'))
+                continue;
+            const auto path = line.substr(prefix.size(), line.size() - prefix.size() - 1);
+            if (fs::exists(fs::path(root) / path))
             {
-                rebuilt += line;
-                rebuilt += "\n";
-                if ("\"" + inc + "\"" == includename)
-                {
-                    already_listed = true;
-                }
+                rebuilt += line + '\n';
+                headers.erase(path);
             }
-            // 目标文件不存在的条目直接丢弃 (自愈)
         }
-        // 其余行不保留: 本文件由程序生成, 只有时间戳注释与 include 行
     }
 
-    if (!already_listed && fs::exists(root + model_include_path(rmstag, real_model_name + ".h")))
-    {
-        rebuilt += "#include ";
-        rebuilt += includename;
-        rebuilt += "\n";
-    }
+    for (const auto &path : headers)
+        if (fs::exists(fs::path(root) / path))
+            rebuilt += "#include \"" + path + "\"\n";
 
-    FILE *mfd = fopen(ormfilename.c_str(), "wb");
-    if (mfd == NULL)
-    {
-        return;
-    }
-    std::string header = "/*build this file time ";
-    header.append(getgmtdatetime());
-    header.append("*/\n");
-    fwrite(header.data(), 1, header.size(), mfd);
-    if (!rebuilt.empty())
-    {
-        fwrite(rebuilt.data(), 1, rebuilt.size(), mfd);
-    }
-    fclose(mfd);
+    write_file_if_changed(filename.string(), rebuilt);
 }
 
 // ============================================================
@@ -9430,13 +9091,6 @@ static void write_foreign_opsql_cpp(
 
     std::string out_file = out_dir + own_table + "_opsql.cpp";
 
-    FILE *fp = fopen(out_file.c_str(), "wb");
-    if (!fp)
-    {
-        std::cerr << "\033[31mError open opsql.cpp: " << out_file << "\033[0m" << std::endl;
-        return;
-    }
-
     std::string content;
     content += "// foreign-one-many opsql.cpp — Automatically generated, do not manually modify\n";
     content += "#include \"" + orm_include_path(db_tag, own_table + "_opsql.h") + "\"\n";
@@ -9494,8 +9148,7 @@ static void write_foreign_opsql_cpp(
         content += "}} // namespace orm::" + db_tag + "\n";
     }
 
-    fwrite(content.data(), 1, content.size(), fp);
-    fclose(fp);
+    write_file_if_changed(out_file, content);
 }
 
 // ============================================================
@@ -10135,6 +9788,7 @@ dbtype=mysql
         return 1;
     }
 
+    std::set<std::string> model_headers;
     for (unsigned int i_table = 0; i_table < table_lists.size(); i_table++)
     {
         std::vector<orm::field_info_t> field_array;
@@ -10331,27 +9985,7 @@ dbtype=mysql
             fieldname.append(table_lists[i_table]);
             fieldname.append(".sql");
 
-            // 写 schema SQL: hash 相同就跳过，不同才覆盖（兼顾保留手工修改与自动更新）
-            bool need_write = true;
-            if (fs::exists(fieldname))
-            {
-                std::ifstream ifs(fieldname);
-                std::stringstream ss;
-                ss << ifs.rdbuf();
-                std::size_t old_hash = std::hash<std::string>{}(normalize_schema_hash_key(ss.str()));
-                std::size_t new_hash = std::hash<std::string>{}(normalize_schema_hash_key(create_sql));
-                need_write           = (old_hash != new_hash);
-            }
-            if (need_write)
-            {
-                std::FILE *fp = fopen(fieldname.c_str(), "wb");
-                if (fp)
-                {
-                    fwrite(create_sql.data(), 1, create_sql.size(), fp);
-                    fclose(fp);
-                    std::cout << "  " << (fs::exists(fieldname) ? "Updated" : "Created") << ": " << fieldname << std::endl;
-                }
-            }
+            write_table_schema(fieldname, create_sql);
             // === 结束 _rawsqlfile 生成 ===
         }
         else if (db_type == DBType::SQLITE)
@@ -10410,26 +10044,7 @@ dbtype=mysql
             fieldname.append(table_lists[i_table]);
             fieldname.append(".sql");
 
-            bool need_write = true;
-            if (fs::exists(fieldname))
-            {
-                std::ifstream ifs(fieldname);
-                std::stringstream ss;
-                ss << ifs.rdbuf();
-                std::size_t old_hash = std::hash<std::string>{}(normalize_schema_hash_key(ss.str()));
-                std::size_t new_hash = std::hash<std::string>{}(normalize_schema_hash_key(create_sql));
-                need_write           = (old_hash != new_hash);
-            }
-            if (need_write)
-            {
-                std::FILE *fp = fopen(fieldname.c_str(), "wb");
-                if (fp)
-                {
-                    fwrite(create_sql.data(), 1, create_sql.size(), fp);
-                    fclose(fp);
-                    std::cout << "  " << (need_write ? "Updated" : "Created") << ": " << fieldname << std::endl;
-                }
-            }
+            write_table_schema(fieldname, create_sql);
             // === 结束 _rawsqlfile 生成 ===
         }
         else
@@ -10591,26 +10206,7 @@ dbtype=mysql
                 fieldname.append(table_create_info_lists[0]);
                 fieldname.append(".sql");
 
-                bool need_write = true;
-                if (fs::exists(fieldname))
-                {
-                    std::ifstream ifs(fieldname);
-                    std::stringstream ss;
-                    ss << ifs.rdbuf();
-                    std::size_t old_hash = std::hash<std::string>{}(normalize_schema_hash_key(ss.str()));
-                    std::size_t new_hash = std::hash<std::string>{}(normalize_schema_hash_key(table_create_info_lists[1]));
-                    need_write           = (old_hash != new_hash);
-                }
-                if (need_write)
-                {
-                    std::FILE *fp = fopen(fieldname.c_str(), "wb");
-                    if (fp)
-                    {
-                        fwrite(table_create_info_lists[1].data(), 1, table_create_info_lists[1].size(), fp);
-                        fclose(fp);
-                        std::cout << "  " << (fs::exists(fieldname) ? "Updated" : "Created") << ": " << fieldname << std::endl;
-                    }
-                }
+                write_table_schema(fieldname, table_create_info_lists[1]);
             }
 
             //SHOW FULL COLUMNS FROM
@@ -10984,18 +10580,16 @@ dbtype=mysql
         auto it_fk                         = fk_map.find(table_lists[i_table]);
         const foreign_table_map_t *ftm_ptr = (it_fk != fk_map.end()) ? &it_fk->second : nullptr;
         create_mysql_orm_operate_file(prj_root_path, rmstag, table_lists[i_table], model_name, field_array, table_column_info_lists, db_type, ftm_ptr);
-        create_orm_model_baseinfo_file(prj_root_path, rmstag, table_lists[i_table], model_name, field_array, table_column_info_lists, db_type);
-        addhfiletoormfile(prj_root_path, model_name, rmstag, db_type);
+        const auto own_model = create_orm_model_baseinfo_file(prj_root_path, rmstag, table_lists[i_table], model_name, field_array, table_column_info_lists, db_type);
+        model_headers.insert(model_include_path(rmstag, own_model + ".h"));
 
         // foreign-one-many 生成 *_opsql.cpp
         if (ftm_ptr != nullptr)
         {
-            std::string own_model = model_name;
-            colname_first_touper(own_model);
-            own_model = colname_to_hump(own_model);
             write_foreign_opsql_cpp(prj_root_path, rmstag, model_name, own_model, *ftm_ptr, table_column_info_lists);
         }
     }
 
+    write_orm_index(prj_root_path, std::move(model_headers));
     return 0;
 }
