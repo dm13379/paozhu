@@ -16,7 +16,7 @@ mkdir -p "$W/mut_reach" "$W/mut_throw" "$W/mutcheck"
 say() { printf '%s\n' "$1"; }
 
 compile_probe() {   # $1=前置 include 目录 $2=探针名 $3=日志
-  ( cd "$PROBE_DIR" && $CXX -std=c++20 -w -fsyntax-only -I"$1" -I"$HDR" $(cat flags.txt) "$2.cpp" ) > "$3" 2>&1
+  ( cd "$PROBE_DIR" && $CXX -std=c++23 -w -fsyntax-only -I"$1" -I"$HDR" $(cat flags.txt) "$2.cpp" ) > "$3" 2>&1
   cc=$?
   say "  PROBE $2 EXIT=$cc DIAG=$(grep -c 'error:\|warning:' "$3")"
   return $cc
@@ -70,7 +70,7 @@ say "MUT4_RED_SET:"
 grep '^FAIL' "$W/check_mut4.log" | sed 's/^/  /'
 
 say "=== 5. S6 代价读数（冷 miss：抛异常 vs optional）==="
-$CXX -std=c++20 -O2 -I"$HDR" -o "$W/bench" "$SRC/bench.cpp" 2> "$W/bench_build.err"
+$CXX -std=c++23 -O2 -I"$HDR" -o "$W/bench" "$SRC/bench.cpp" 2> "$W/bench_build.err"
 say "BENCH_CC_EXIT=$?"
 if [ -x "$W/bench" ]; then
   "$W/bench" > "$W/bench.log" 2>&1

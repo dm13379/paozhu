@@ -54,7 +54,7 @@ def build_client():
     if os.path.exists(CLIENT) and os.path.getmtime(src) <= os.path.getmtime(CLIENT):
         print("CLIENT_USE %s mtime=%s" % (CLIENT, stamp(CLIENT)))
         return True
-    r = sh(["/usr/bin/c++", "-std=c++20", "-O0", "-g", "-Wall", "-DASIO_STANDALONE",
+    r = sh([os.environ.get("CXX", "c++"), "-std=c++23", "-O0", "-g", "-Wall", "-DASIO_STANDALONE",
             "-Iasio", "startup/http2_multiclient.cpp", "-o", "bin/http2_multiclient", "-pthread"], cwd=ROOT)
     if r.returncode != 0:
         print("CLIENT_BUILD_FAIL\n" + r.stderr[-1500:])

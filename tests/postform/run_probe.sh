@@ -21,7 +21,7 @@ fi
 
 echo "== compile =="
 # shellcheck disable=SC2086
-"$CXX" -std=c++20 -g $SAN -I "$ROOT/vendor/httpserver/include" \
+"$CXX" -std=c++23 -g $SAN -I "$ROOT/vendor/httpserver/include" \
     "$ROOT/vendor/httpserver/src/request.cpp" "$SRC" -o "$BIN_DIR/probe" || exit 1
 
 # v3 已修复: NIL 上数字下标与 ["<n>"] 同路, 会自动建对象.

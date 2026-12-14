@@ -16,7 +16,7 @@ say() { printf '%s\n' "$1"; }
 
 run_probe() {
   # $1=头文件目录 $2=产物名 $3=日志
-  "$CXX" -std=c++20 -w -I "$1" -I "$ROOT/vendor/httpserver/include" -o "$2" "$SRC" 2>> "$W/build.err"
+  "$CXX" -std=c++23 -w -I "$1" -I "$ROOT/vendor/httpserver/include" -o "$2" "$SRC" 2>> "$W/build.err"
   cc=$?
   say "CC_EXIT=$cc"
   if [ $cc -ne 0 ] || [ ! -x "$2" ]; then
@@ -48,7 +48,7 @@ say "=== 3. MUT-d0：默认档退回永久（臂必须恰红 A1/A4/A6）==="
 sed 's/return orm_timeid() + ORM_CACHE_DEFAULT_TTL;/return 0;/' "$HDR" > "$W/mut1/orm_cache.hpp"
 say "MUT1_LANDED=$(grep -c 'return 0;' "$W/mut1/orm_cache.hpp")  # 期望 1：突变确实落盘"
 say "MUT1_KEPT_DEFAULT=$(grep -c 'define ORM_CACHE_DEFAULT_TTL' "$W/mut1/orm_cache.hpp")  # 期望 1：只改算式不改旋钮"
-"$CXX" -std=c++20 -w -I "$W/mut1" -I "$ROOT/vendor/httpserver/include" -M "$SRC" 2>/dev/null > "$W/mut1.deps"
+"$CXX" -std=c++23 -w -I "$W/mut1" -I "$ROOT/vendor/httpserver/include" -M "$SRC" 2>/dev/null > "$W/mut1.deps"
 say "MUT1_INCLUDES_COPY=$(grep -c 'mut1/orm_cache.hpp' "$W/mut1.deps")  # 期望 1：这枚 TU 真吃到副本"
 run_probe "$W/mut1" "$W/probe_mut1" "$W/probe_mut1.log"
 say "MUT1_FAILS=$(grep -c '^FAIL' "$W/probe_mut1.log")  # 期望 3"
@@ -59,7 +59,7 @@ say "=== 4. MUT-noclamp：撤上界钳制（臂必须恰红 A2）==="
 say "CLAMP_LINES_REAL=$(grep -c 'expnum = ORM_CACHE_MAX_TTL;' "$HDR")  # 期望 1：突变点唯一"
 sed '/^[[:space:]]*expnum = ORM_CACHE_MAX_TTL;$/d' "$HDR" > "$W/mut2/orm_cache.hpp"
 say "MUT2_LANDED=$(grep -c 'expnum = ORM_CACHE_MAX_TTL;' "$W/mut2/orm_cache.hpp")  # 期望 0：钳制赋值已删"
-"$CXX" -std=c++20 -w -I "$W/mut2" -I "$ROOT/vendor/httpserver/include" -M "$SRC" 2>/dev/null > "$W/mut2.deps"
+"$CXX" -std=c++23 -w -I "$W/mut2" -I "$ROOT/vendor/httpserver/include" -M "$SRC" 2>/dev/null > "$W/mut2.deps"
 say "MUT2_INCLUDES_COPY=$(grep -c 'mut2/orm_cache.hpp' "$W/mut2.deps")  # 期望 1"
 run_probe "$W/mut2" "$W/probe_mut2" "$W/probe_mut2.log"
 say "MUT2_FAILS=$(grep -c '^FAIL' "$W/probe_mut2.log")  # 期望 1"

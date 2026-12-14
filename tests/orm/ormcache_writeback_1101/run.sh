@@ -17,7 +17,7 @@ mkdir -p "$W/mut_snap" "$W/mut_revert" "$W/reach_mysql" "$W/reach_pg" "$W/reach_
 say() { printf '%s\n' "$1"; }
 
 compile_probe() {   # $1=前置 include 目录 $2=方言 $3=日志
-  ( cd "$PROBE_DIR" && $CXX -std=c++20 -w -fsyntax-only -I"$1" -I"$HDR" -I"$SRC" $(cat flags.txt) "$SRC/probe_$2.cpp" ) > "$3" 2>&1
+  ( cd "$PROBE_DIR" && $CXX -std=c++23 -w -fsyntax-only -I"$1" -I"$HDR" -I"$SRC" $(cat flags.txt) "$SRC/probe_$2.cpp" ) > "$3" 2>&1
   cc=$?
   say "  PROBE probe_$2 EXIT=$cc DIAG=$(grep -c 'error:' "$3")"
   return $cc

@@ -4,7 +4,7 @@ if is_mode("release") then
 else
     add_defines("DEBUG")
 end
-set_languages("c++20")
+set_languages("c++23")
 set_encodings("utf-8")
 
 if is_plat("windows") then 

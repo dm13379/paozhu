@@ -27,11 +27,11 @@ RUN="$ROOT/temp/hpack_live_run"
 mkdir -p "$OUT" "$RUN/temp" "$RUN/log" "$RUN/module"
 
 # 探针直编：链接面只有 http2_huffman.cpp（解码用），不依赖框架目标
-/usr/bin/c++ -std=c++20 -DASIO_STANDALONE \
+"${CXX:-c++}" -std=c++23 -DASIO_STANDALONE \
   -I"$ROOT/vendor/httpserver/include" -I"$ROOT/common" -I"$ROOT/libs/types" -I"$ROOT" \
   "$HERE/test_hpack_live.cpp" "$ROOT/vendor/httpserver/src/http2_huffman.cpp" \
   -o "$OUT/test_hpack_live"
-/usr/bin/c++ -std=c++20 -DASIO_STANDALONE \
+"${CXX:-c++}" -std=c++23 -DASIO_STANDALONE \
   -I"$ROOT/vendor/httpserver/include" -I"$ROOT/common" -I"$ROOT/libs/types" -I"$ROOT" \
   "$HERE/test_stream_live.cpp" "$ROOT/vendor/httpserver/src/http2_huffman.cpp" \
   -o "$OUT/test_stream_live"

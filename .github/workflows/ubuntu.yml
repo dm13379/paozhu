@@ -25,5 +25,7 @@ jobs:
         # sudo apt-get install -y qrencode libqrencode-dev
       - name: Build
         run: |
-          cmake .
-          make
+          cmake -S . -B build -DENABLE_TESTS=ON
+          cmake --build build --parallel 2 --target paozhu paozhu_cli test_http2_headers_split test_http2_hpack_encoder
+      - name: Run C++23 HTTP/2 regressions
+        run: ctest --test-dir build --output-on-failure --no-tests=error -R '^test_http2_(headers_split|hpack_encoder)$'
