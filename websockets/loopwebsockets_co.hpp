@@ -76,7 +76,8 @@ class loopwebsockets_co : public websockets_api
         co_return;
     }
 
-    asio::awaitable<void> 
+    asio::awaitable<void> async_onmessage(websockets_data_list_t &&msg) override
+    {
         ws::remove_spill(msg);
         auto self = shared_from_this();
         // 统一走 send() → 环

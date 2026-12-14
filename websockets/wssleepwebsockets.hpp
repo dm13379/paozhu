@@ -68,7 +68,8 @@ class wssleepwebsockets : public websockets_api
             return;
         }
         auto msg = std::move(content_list.front());
-        
+        content_list.pop_front();
+        lock.unlock();
         ws::remove_spill(msg);
 
         // 故意阻塞 3 秒，这段等待就是这场演示的窗口：
@@ -92,7 +93,8 @@ class wssleepwebsockets : public websockets_api
     // 协程版钩子（注册名 /wssleepco 走这里）：消息由框架直接递进来，不用自己去队列里取，
     // 所以这条不阻塞 —— 它的用途是给上面那个同步版提供一份线程指纹对照。
     // 业务把阻塞调用写进这里同样会拖住协程线程，演示刻意不做。
-    asio::awaitable<void> 
+    asio::awaitable<void> async_onmessage(websockets_data_list_t &&msg) override
+    {
         ws::remove_spill(msg);
         auto self = shared_from_this();
         // 同上：这一路是协程线程指纹的对照样本，回显丢了那条样本就少一个，留一行说明。

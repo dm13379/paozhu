@@ -44,7 +44,8 @@ class arena_ws_echo : public websockets_api
     void run_loop() override {}
     asio::awaitable<void> async_run_loop() override { co_return; }
 
-    asio::awaitable<void> 
+    asio::awaitable<void> async_onmessage(websockets_data_list_t &&msg) override
+    {
         ws::remove_spill(msg);
         // Spilled messages (> CONST_WEBSOCKET_SPILL_THRESHOLD) carry a temp file
         // name in value; benchmark/validation frames never spill.

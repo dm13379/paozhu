@@ -94,7 +94,8 @@ class loopwebsockets : public websockets_api
         co_return;
     }
 
-    asio::awaitable<void> 
+    asio::awaitable<void> async_onmessage(websockets_data_list_t &&msg) override
+    {
         ws::remove_spill(msg);
         auto self = shared_from_this();
         // 统一走 send() → 环
@@ -114,7 +115,8 @@ class loopwebsockets : public websockets_api
             return;
         }
         auto msg = std::move(content_list.front());
-        
+        content_list.pop_front();
+        lock.unlock();
         ws::remove_spill(msg);
 
         // 统一走 send() → 环，不再直接 send_writer
