@@ -9,6 +9,7 @@
 #include <atomic>
 #include "client_session.h"
 #include "ws_conn.h"
+#include "ws_message.h"
 #include "cost_define.h"
 
 namespace http
@@ -16,16 +17,6 @@ namespace http
 struct websockets_api_data_t
 {
     std::string name;
-    std::string value;
-};
-struct websockets_data_list_t
-{
-    bool isfile        = false;
-    bool isdeflate     = false;
-    // 入站消息的 opcode 类型：binary 帧必须原样以 binary 回帧（RFC 6455 / validate-ws.py）。
-    // Inbound message kind: a binary frame must be echoed as binary, not text.
-    bool is_binary     = false;
-    unsigned int seqid = 0;
     std::string value;
 };
 class websockets_api : public std::enable_shared_from_this<websockets_api>

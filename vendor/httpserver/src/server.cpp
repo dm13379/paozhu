@@ -4889,24 +4889,30 @@ static asio::awaitable<void> ws_drain_ring_then_stop(std::shared_ptr<client_sess
 
 // 退出前回收业务从未取走的落盘消息：只清 content_list 中残留的 isfile 项，
 // 业务已 pop 走的（含读后的删除责任）不碰。与线程池 pop 靠 content_list_mutex 互斥。
-static void ws_cleanup_spilled_files(const std::shared_ptr<websockets_api> &websockets)
+class ws_queue_cleanup
 {
-    if (!websockets)
-        return;
-    std::unique_lock<std::mutex> lock(websockets->content_list_mutex);
-    for (auto iter = websockets->content_list.begin(); iter != websockets->content_list.end();)
+  public:
+    explicit ws_queue_cleanup(websockets_api &ws) : owner(&ws) {}
+    ws_queue_cleanup(const ws_queue_cleanup &) = delete;
+    ws_queue_cleanup &operator=(const ws_queue_cleanup &) = delete;
+    ~ws_queue_cleanup() { clear(); }
+
+    void clear()
     {
-        if (iter->isfile)
+        if (auto *ws_owner = std::exchange(owner, nullptr))
         {
-            std::remove(iter->value.c_str());
-            iter = websockets->content_list.erase(iter);
-        }
-        else
-        {
-            ++iter;
+            std::lock_guard lock(ws_owner->content_list_mutex);
+            std::erase_if(ws_owner->content_list, [](const auto &msg)
+                          {
+                              ws::remove_spill(msg);
+                              return msg.isfile;
+                          });
         }
     }
-}
+
+  private:
+    websockets_api *owner;
+};
 
 // 入站派发水位：等本连接退到 LOW 水位，最多 CONST_WEBSOCKET_QUEUE_STALL_MAX_MS（每 20ms 一轮）。
 // 返回 true = 已退到水位下，调用方可以重新入队/派发。
@@ -4948,14 +4954,19 @@ static asio::awaitable<bool> ws_wait_ingress_low_water(const std::shared_ptr<web
 }
 
 // 协程模式没有在途上限，尺子是在途 async_onmessage 的条数与载荷字节。
-// reserve 在派发前（拒了就不 spawn）；release 挂在协程帧的局部对象上，
+// reserve 在派发前（拒了就不 spawn）；release 随参数进入协程帧，启动前销毁也归还占位，
 // 业务提前 return、异常展开、协程被取消三条出口都会走到。
 struct ws_inflight_release
 {
     std::shared_ptr<websockets_api> ws;
     unsigned long long bytes;
+    ws_inflight_release(const std::shared_ptr<websockets_api> &owner, unsigned long long size)
+        : ws(owner), bytes(size) {}
+    ws_inflight_release(ws_inflight_release &&) noexcept = default;
     ~ws_inflight_release()
     {
+        if (!ws)
+            return;
         ws->inflight_dispatch.fetch_sub(1, std::memory_order_acq_rel);
         ws->inflight_bytes.fetch_sub(bytes, std::memory_order_acq_rel);
     }
@@ -4983,14 +4994,11 @@ static bool ws_inflight_reserve(websockets_api &websockets, unsigned long long b
     return true;
 }
 
-static asio::awaitable<void> ws_dispatch_onmessage_co(std::shared_ptr<websockets_api> websockets,
-                                                      websockets_data_list_t msg)
+static asio::awaitable<void> ws_dispatch_onmessage_co(ws_inflight_release reservation, ws::pending_message pending)
 {
-    // bytes 必须在 msg 被 move 进业务之前取（落盘消息的 value 是临时文件路径，这里量的是路径长度，
-    // 与 queue_bytes() 同口径——大消息的体量由条数尺子兜住）
-    ws_inflight_release release_guard{websockets, msg.value.size()};
-    co_await websockets->async_onmessage(std::move(msg));
-    co_return;
+    auto hook = reservation.ws->async_onmessage(std::move(pending.message));
+    pending.release();
+    co_await std::move(hook);
 }
 
 asio::awaitable<unsigned int> httpserver::client_websocket_loop(std::shared_ptr<httppeer> peer, std::shared_ptr<websocket_t> ws, std::shared_ptr<client_session> peer_session)
@@ -5065,6 +5073,7 @@ asio::awaitable<unsigned int> httpserver::client_websocket_loop(std::shared_ptr<
             peer_session->stop();
             co_return 0;
         }
+        ws_queue_cleanup queued_files(*websockets);
         websockets->session_sock = peer_session;
         websockets->url          = peer->url;
 
@@ -5156,14 +5165,10 @@ asio::awaitable<unsigned int> httpserver::client_websocket_loop(std::shared_ptr<
         peer_session->ws_deflate = ws_deflate_ext;
         ws_in_parser.set_deflate_ext(ws_deflate_ext);
 
-        // 丢掉一条入站消息的收尾：落盘的文件顺手 unlink，本连接计数加一，按 1/256 节流记一行日志。
+        // 丢掉一条入站消息的收尾：文件由 pending 或退回队列的路径清理，本连接计数加一，按 1/256 节流记一行日志。
         // 越水位丢弃和线程池拒单取回都走这里，保证"消息要么在队列里等着业务来取，要么进了这个计数"。
-        auto drop_ingress_message = [&](websockets_data_list_t &dropped, [[maybe_unused]] const char *cause)
+        auto drop_ingress_message = [&]([[maybe_unused]] const char *cause)
         {
-            if (dropped.isfile && !dropped.value.empty())
-            {
-                std::remove(dropped.value.c_str());
-            }
             ws_ingress_dropped += 1;
             if (ws_ingress_dropped != 1 && ws_ingress_dropped % 256 != 0)
             {
@@ -5215,7 +5220,7 @@ if(log_enable)
                 {
                     websockets->onclose();
                 }
-                ws_cleanup_spilled_files(websockets);
+                queued_files.clear();
                 co_return 3;
             }
 
@@ -5234,7 +5239,7 @@ if(log_enable)
                 {
                     websockets->onclose();
                 }
-                ws_cleanup_spilled_files(websockets);
+                queued_files.clear();
                 co_await ws_drain_ring_then_stop(peer_session);
                 co_return 3;
             }
@@ -5266,7 +5271,7 @@ if(log_enable)
                 {
                     websockets->onclose();
                 }
-                ws_cleanup_spilled_files(websockets);
+                queued_files.clear();
                 co_await ws_drain_ring_then_stop(peer_session);
                 co_return 3;
             }
@@ -5320,33 +5325,32 @@ if(log_enable)
                     continue;
                 }
 
-                websockets_data_list_t ws_temp_data = ws_in_parser.pop_message();
-                bool is_co_mode                     = websockets->is_coroutine();
-                bool delivered                      = false;
-
-                if (is_co_mode)
+                ws::pending_message pending(ws_in_parser.pop_message());
+                auto &ws_temp_data = pending.message;
+                const bool is_co_mode = websockets->is_coroutine();
+                auto try_deliver = [&]()
                 {
-                    delivered = ws_inflight_reserve(*websockets, ws_temp_data.value.size());
-                }
-                else
-                {
-                    // push 在水位上返回 false 时不移动 msg，同一条可以拿回来重试
-                    delivered = websockets->push(std::move(ws_temp_data));
-                }
-
+                    if (is_co_mode)
+                        return ws_inflight_reserve(*websockets, ws_temp_data.value.size());
+                    if (!websockets->push(std::move(ws_temp_data)))
+                        return false;
+                    pending.release();
+                    return true;
+                };
+                bool delivered = try_deliver();
                 if (!delivered)
                 {
                     // 越水位：暂停 async_read 做背压，等它退到 LOW 水位再重试
                     if (co_await ws_wait_ingress_low_water(websockets, peer_session, is_co_mode))
                     {
-                        delivered = is_co_mode ? ws_inflight_reserve(*websockets, ws_temp_data.value.size()) : websockets->push(std::move(ws_temp_data));
+                        delivered = try_deliver();
                     }
                     // 单次等待超时也补一枪：wait 的 LOW 闸门和 reserve 的 HIGH 闸门之间
                     // 有一段灰区，wait 超时那一刻 inflight 可能刚巧从 HIGH 退到中间，
                     // 不重试直接丢会不必要地多出一条 dropped 计数。
                     if (!delivered)
                     {
-                        delivered = is_co_mode ? ws_inflight_reserve(*websockets, ws_temp_data.value.size()) : websockets->push(std::move(ws_temp_data));
+                        delivered = try_deliver();
                     }
                 }
 
@@ -5354,9 +5358,10 @@ if(log_enable)
                 {
                     if (is_co_mode)
                     {
-                        // 异步处理，支持双工收发；在途计数由 ws_dispatch_onmessage_co 成对释放
+                        // 在移动消息前记录大小，协程尚未运行就取消时也能释放占位。
+                        ws_inflight_release reservation{websockets, ws_temp_data.value.size()};
                         asio::co_spawn(peer_session->strand_,
-                                       ws_dispatch_onmessage_co(websockets, std::move(ws_temp_data)),
+                                       ws_dispatch_onmessage_co(std::move(reservation), std::move(pending)),
                                        asio::detached);
                     }
                     else
@@ -5383,7 +5388,9 @@ if(log_enable)
                             }
                             // got_back=false 时 ws_temp_data 已被 push 搬空，这里只会加一条丢弃计数：
                             // 那条消息已被业务取走，落盘文件的删除责任随之归业务，不再由框架 unlink。
-                            drop_ingress_message(got_back ? take_back : ws_temp_data, "pool reject, dropped ");
+                            if (got_back)
+                                ws::remove_spill(take_back);
+                            drop_ingress_message("pool reject, dropped ");
                         }
                     }
                 }
@@ -5391,7 +5398,7 @@ if(log_enable)
                 {
                     // 有界等待（CONST_WEBSOCKET_QUEUE_STALL_MAX_MS）后水位仍堵着：丢最新一条并计数，
                     // 默认不断连。落盘消息的 unlink 在收尾里做，丢一条漏一个临时文件（R3 同族）。
-                    drop_ingress_message(ws_temp_data, "queue over watermark, dropped ");
+                    drop_ingress_message("queue over watermark, dropped ");
                 }
             }
 
@@ -5424,7 +5431,7 @@ if(log_enable)
                     lock.unlock();
 }
                 }
-                ws_cleanup_spilled_files(websockets);
+                queued_files.clear();
                 // 等 Close 帧出环后再关，避免握手丢失
                 co_await ws_drain_ring_then_stop(peer_session);
                 co_return 0;
@@ -5435,12 +5442,10 @@ if(log_enable)
     catch (const std::exception &e)
     {
         DEBUG_LOG("client exit exception");
-        ws_cleanup_spilled_files(websockets);
         peer_session->stop();
     }
     catch (...)
     {
-        ws_cleanup_spilled_files(websockets);
         peer_session->stop();
     }
     co_return 0;

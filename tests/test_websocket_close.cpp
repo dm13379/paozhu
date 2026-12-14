@@ -1,6 +1,7 @@
 #include "test_framework.hpp"
 #include "ws_parser.h"
 
+#include <filesystem>
 #include <string>
 #include <utility>
 
@@ -213,6 +214,51 @@ TEST_CASE(websocket_close_reset_reopens_parser)
     {
         REQUIRE_EQ(parser.pop_message().value, "new connection");
     }
+}
+
+TEST_CASE(websocket_interleaves_queued_messages_with_later_controls)
+{
+    ws_parser parser;
+    REQUIRE(feed(parser, client_frame(opcode::text, "a") + client_frame(opcode::ping, "p") +
+                         client_frame(opcode::binary, "b") + client_frame(opcode::text, "c")));
+    REQUIRE(parser.has_message());
+    REQUIRE_EQ(parser.pop_message().value, "a");
+    REQUIRE(feed(parser, client_frame(opcode::pong, "q") + client_frame(opcode::text, "d")));
+    REQUIRE(parser.next_is_control());
+    REQUIRE_EQ(parser.pop_control().payload, "p");
+    REQUIRE(!parser.next_is_control());
+    REQUIRE_EQ(parser.pop_message().value, "b");
+    REQUIRE_EQ(parser.pop_message().value, "c");
+    REQUIRE(parser.next_is_control());
+    REQUIRE_EQ(parser.pop_control().payload, "q");
+    REQUIRE_EQ(parser.pop_message().value, "d");
+    REQUIRE(!parser.has_message());
+    REQUIRE(!parser.has_control());
+}
+
+TEST_CASE(websocket_spill_belongs_to_pending_delivery_until_handoff)
+{
+    ws_parser parser;
+    parser.set_limits(16, 16, 2);
+    const auto frame = client_frame(opcode::binary, "abcd");
+    REQUIRE(feed(parser, frame + frame + frame));
+    std::string path;
+    {
+        http::ws::pending_message pending(parser.pop_message());
+        path = pending.message.value;
+        REQUIRE(std::filesystem::exists(path));
+    }
+    REQUIRE(!std::filesystem::exists(path));
+
+    http::websockets_data_list_t taken;
+    {
+        http::ws::pending_message pending(parser.pop_message());
+        http::ws::pending_message moved(std::move(pending));
+        taken = std::move(moved.message);
+        moved.release();
+    }
+    parser.reset();
+    REQUIRE(std::filesystem::remove(taken.value));
 }
 
 TEST_MAIN()

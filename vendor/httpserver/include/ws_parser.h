@@ -14,7 +14,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "websockets.h"
+#include "ws_message.h"
 #include "ws_wire.h"
 
 namespace http
@@ -55,7 +55,7 @@ class ws_parser
             return false;
         if (message_queue_.empty())
             return true;
-        return control_queue_.front().order < message_queue_.front().seqid;
+        return control_queue_[control_head_].order < message_queue_[message_head_].seqid;
     }
     bool close_received() const { return close_received_; }
     bool error() const { return error_; }
@@ -85,6 +85,9 @@ class ws_parser
 
     std::vector<websockets_data_list_t> message_queue_;
     std::vector<control_event> control_queue_;
+
+    size_t message_head_ = 0;
+    size_t control_head_ = 0;
 
     uint64_t max_frame_payload_  = kDefaultMaxFramePayload;
     bool deflate_ext_            = false;// permessage-deflate 已协商

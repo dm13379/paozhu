@@ -1,5 +1,6 @@
 #include "ws_parser.h"
 #include <algorithm>
+#include <span>
 #include <cstdio>
 #include <cstring>
 
@@ -234,10 +235,9 @@ void ws_parser::discard_queued_files()
 {
     // 交付路径（ws_conn 读完后自行删文件）之外的唯一持有者是我们；
     // pop_message 移走所有权后本队列不再负责那条
-    for (auto &msg : message_queue_)
+    for (auto &msg : std::span(message_queue_).subspan(message_head_))
     {
-        if (msg.isfile && !msg.value.empty())
-            std::remove(msg.value.c_str());
+        remove_spill(msg);
     }
 }
 
@@ -246,18 +246,33 @@ ws_parser::~ws_parser()
     discard_queued_files();
 }
 
+// Compact only when at least half the batch has drained. Each move of a
+// remaining event is paid for by a pop, even with feed() between pops.
+template <typename Event>
+static Event pop_event(std::vector<Event> &queue, size_t &head)
+{
+    Event result = std::move(queue[head++]);
+    if (head == queue.size())
+    {
+        queue.clear();
+        head = 0;
+    }
+    else if (head >= queue.size() - head)
+    {
+        queue.erase(queue.begin(), queue.begin() + head);
+        head = 0;
+    }
+    return result;
+}
+
 websockets_data_list_t ws_parser::pop_message()
 {
-    websockets_data_list_t m = std::move(message_queue_.front());
-    message_queue_.erase(message_queue_.begin());
-    return m;
+    return pop_event(message_queue_, message_head_);
 }
 
 control_event ws_parser::pop_control()
 {
-    control_event e = std::move(control_queue_.front());
-    control_queue_.erase(control_queue_.begin());
-    return e;
+    return pop_event(control_queue_, control_head_);
 }
 
 void ws_parser::reset()
@@ -269,6 +284,7 @@ void ws_parser::reset()
     discard_queued_files();
     message_queue_.clear();
     control_queue_.clear();
+    message_head_ = control_head_ = 0;
     close_received_         = false;
     error_                  = false;
     error_code_             = 1002;
