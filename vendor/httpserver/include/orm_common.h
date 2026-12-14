@@ -15,6 +15,7 @@
 
 #include "session_buf.h"
 #include "orm_col_value_variant.h"
+#include "orm_connection_scope.h"
 #include "request.h"
 #include "unicode.h"
 

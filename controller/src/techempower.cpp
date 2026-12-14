@@ -66,15 +66,16 @@ asio::awaitable<std::string> techempowerqueries(std::shared_ptr<httppeer> peer)
     }
     auto myworld = orm::World();
     myworld.record.reserve(get_num);
-    myworld.lock_conn();
-    for (unsigned int i = 0; i < get_num; i++)
     {
-        myworld.wheresql.clear();
-        unsigned int rd_num = rand_range(1, 10000);
-        myworld.where("id", rd_num);
-        co_await myworld.async_fetch_append();
+        orm::connection_scope connection(myworld);
+        for (unsigned int i = 0; i < get_num; i++)
+        {
+            myworld.wheresql.clear();
+            unsigned int rd_num = rand_range(1, 10000);
+            myworld.where("id", rd_num);
+            co_await myworld.async_fetch_append();
+        }
     }
-    myworld.unlock_conn();
     peer->output = myworld.to_json();
     co_return "";
 }
@@ -129,21 +130,22 @@ asio::awaitable<std::string> techempowerupdates(std::shared_ptr<httppeer> peer)
     auto myworld = orm::World();
     myworld.record.clear();
     myworld.record.reserve(get_num);
-    myworld.lock_conn();
-    for (unsigned int i = 0; i < get_num; i++)
     {
-        myworld.wheresql.clear();
-        myworld.where("id", rand_range(1, 10000));
-        co_await myworld.async_fetch_append();
-        if (myworld.effect() > 0)
+        orm::connection_scope connection(myworld);
+        for (unsigned int i = 0; i < get_num; i++)
         {
-            unsigned int j                 = myworld.record.size() - 1;
-            myworld.data.randomnumber      = rand_range(1, 10000);
-            myworld.record[j].randomnumber = myworld.data.randomnumber;
-            co_await myworld.async_update("randomnumber");
+            myworld.wheresql.clear();
+            myworld.where("id", rand_range(1, 10000));
+            co_await myworld.async_fetch_append();
+            if (myworld.effect() > 0)
+            {
+                unsigned int j                 = myworld.record.size() - 1;
+                myworld.data.randomnumber      = rand_range(1, 10000);
+                myworld.record[j].randomnumber = myworld.data.randomnumber;
+                co_await myworld.async_update("randomnumber");
+            }
         }
     }
-    myworld.unlock_conn();
     peer->output = myworld.to_json();
     co_return "";
 }

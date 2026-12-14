@@ -236,9 +236,8 @@ std::string rbac_role_delete(std::shared_ptr<httppeer> peer)
         // 不置 iserror，所以两个旗标都得看。
         // 0 rows deleted is legitimate, and remove()'s catch sets error_msg without iserror, so check both flags.
         orm::cms::Sysuserrole binding;
-        binding.lock_conn(ulink->mysql_edit_conn);
+        orm::connection_scope connection(binding, ulink->mysql_edit_conn);
         binding.where("role_id", roleid).whereAnd("company_id", user_companyid).remove();
-        binding.unlock_conn();
         if (binding.iserror || !binding.error_msg.empty())
         {
             write_failed = true;
@@ -248,9 +247,8 @@ std::string rbac_role_delete(std::shared_ptr<httppeer> peer)
     if (!write_failed)
     {
         orm::cms::Sysroleperms roleperms;
-        roleperms.lock_conn(ulink->mysql_edit_conn);
+        orm::connection_scope connection(roleperms, ulink->mysql_edit_conn);
         roleperms.where("roleid", roleid).whereAnd("userid", user_companyid).remove();
-        roleperms.unlock_conn();
         if (roleperms.iserror || !roleperms.error_msg.empty())
         {
             write_failed = true;
@@ -262,9 +260,8 @@ std::string rbac_role_delete(std::shared_ptr<httppeer> peer)
         // 角色行上面 role_owned() 确认过存在，所以 0 行被删就是没删掉，与失败同等处理。
         // role_owned() confirmed this row exists, so 0 rows deleted means the delete did not take.
         orm::cms::Sysrole role;
-        role.lock_conn(ulink->mysql_edit_conn);
+        orm::connection_scope connection(role, ulink->mysql_edit_conn);
         int role_count = role.where("roleid", roleid).whereAnd("userid", user_companyid).remove();
-        role.unlock_conn();
         if (role_count == 0 || role.iserror || !role.error_msg.empty())
         {
             write_failed = true;

@@ -219,9 +219,8 @@ std::string superadmin_rbac_companyperm_save(std::shared_ptr<httppeer> peer)
     std::string err;
     {
         orm::cms::Syscompanyperms del;
-        del.lock_conn(ulink->mysql_edit_conn);
+        orm::connection_scope connection(del, ulink->mysql_edit_conn);
         del.where("company_id", companyid).remove();
-        del.unlock_conn();
         // 两个旗标各缺一角，都得看：catch 只写 error_msg 不置 iserror，驱动侧反过来只置旗标不写文案。
         // err 是下面循环的"继续"信号，失败时它必须非空，否则新旧分配会 commit 成并集还报成功。
         // Both flags are needed: the catch sets error_msg without iserror, the driver the other way round.
@@ -234,13 +233,12 @@ std::string superadmin_rbac_companyperm_save(std::shared_ptr<httppeer> peer)
     for (unsigned int i = 0; err.empty() && i < wanted.size(); ++i)
     {
         orm::cms::Syscompanyperms row;
-        row.lock_conn(ulink->mysql_edit_conn);
+        orm::connection_scope connection(row, ulink->mysql_edit_conn);
         row.data.company_id = companyid;
         row.data.permsid    = wanted[i];
         row.data.created_at = now;
         row.data.created_by = superid;
         auto result         = row.insert();
-        row.unlock_conn();
         if (std::get<0>(result) == 0 || row.iserror)
         {
             err = row.error_msg.empty() ? "insert allocation failed (permsid=" + std::to_string(wanted[i]) + ")" : row.error_msg;

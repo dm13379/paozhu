@@ -530,9 +530,8 @@ replace_role_perms_result replace_role_perms(unsigned int roleid, unsigned int c
     {
         {
             orm::cms::Sysroleperms del;
-            del.lock_conn(ulink->mysql_edit_conn);
+            orm::connection_scope connection(del, ulink->mysql_edit_conn);
             del.where("roleid", roleid).whereAnd("userid", companyid).remove();
-            del.unlock_conn();
             // remove() 的 catch 分支只写 error_msg 不置 iserror，而 0 行被删又是合法结果，
             // 所以只能用 error_msg 兜；del 每条语句新建，error_msg 不会跨语句残留。
             // remove()'s catch sets error_msg without iserror and 0 rows deleted is legitimate, so
@@ -546,13 +545,12 @@ replace_role_perms_result replace_role_perms(unsigned int roleid, unsigned int c
         for (unsigned int i = 0; !write_failed && i < uniqueperms.size(); i++)
         {
             orm::cms::Sysroleperms row;
-            row.lock_conn(ulink->mysql_edit_conn);
+            orm::connection_scope connection(row, ulink->mysql_edit_conn);
             row.data.userid  = companyid;
             row.data.roleid  = roleid;
             row.data.permsid = uniqueperms[i];
             row.data.sortid  = (int)i;
             auto result      = row.insert();
-            row.unlock_conn();
             if (std::get<0>(result) == 0 || row.iserror)
             {
                 write_failed = true;

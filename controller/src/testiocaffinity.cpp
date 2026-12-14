@@ -19,17 +19,22 @@ asio::awaitable<std::string> test_ioc_affinity(std::shared_ptr<httppeer> peer)
     auto tid_before  = std::this_thread::get_id();
 
     auto model = orm::World();
-    model.lock_conn();
-    model.where("id", 1);
-    co_await model.async_fetch_one();
+    std::thread::id tid_after;
+    asio::io_context *conn_ioc;
+    unsigned int link_slot;
+    {
+        orm::connection_scope connection(model);
+        model.where("id", 1);
+        co_await model.async_fetch_one();
 
-    auto tid_after             = std::this_thread::get_id();
-    asio::io_context *conn_ioc = (model.select_conn && model.select_conn->conn_link)
-                                     ? model.select_conn->conn_link->io_ctx
-                                     : nullptr;
-    const unsigned int link_slot = (model.select_conn && model.select_conn->conn_link)
-                                       ? model.select_conn->conn_link->slot_index
-                                       : static_cast<unsigned int>(-1);
+        tid_after = std::this_thread::get_id();
+        conn_ioc  = (model.select_conn && model.select_conn->conn_link)
+                        ? model.select_conn->conn_link->io_ctx
+                        : nullptr;
+        link_slot = (model.select_conn && model.select_conn->conn_link)
+                        ? model.select_conn->conn_link->slot_index
+                        : static_cast<unsigned int>(-1);
+    }
 
     auto &app            = get_server_app();
     unsigned int ioc_idx = static_cast<unsigned int>(-1);
@@ -53,7 +58,6 @@ asio::awaitable<std::string> test_ioc_affinity(std::shared_ptr<httppeer> peer)
               (ioc_idx != static_cast<unsigned int>(-1)) && (ioc_idx == conn_slot) &&
               (conn_slot == link_slot) && !model.iserror;
     std::string err = model.error_msg;
-    model.unlock_conn();
 
     // 指针/布尔先转成非模板重载吃得下的类型：httppeer 的模板 operator<< 定义只在
     // httppeer.cpp、无显式实例化，跨 TU 调 void*/bool 的版本会变成未定义引用。

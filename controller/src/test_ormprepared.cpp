@@ -148,22 +148,22 @@ asio::awaitable<std::string> test_ormprepared_co(std::shared_ptr<httppeer> peer)
     httppeer &client = peer->get_peer();
 
     auto world = orm::World();
-    world.lock_conn();
-
-    world.where(orm::world_info::cols::id, orm::wq::bt, 0);
-    unsigned int total = co_await world.async_exec_count();
-
+    unsigned int total;
     std::vector<orm::cust::WorldRowStruct> rows;
-    world.clearWhere();
-    world.AND("id", orm::wq::be, 1).AND("id", orm::wq::le, 50);
-    world.select("id,randomnumber");
-    co_await world.async_exec_fetch_to(rows);
+    {
+        orm::connection_scope connection(world);
+        world.where(orm::world_info::cols::id, orm::wq::bt, 0);
+        total = co_await world.async_exec_count();
+
+        world.clearWhere();
+        world.AND("id", orm::wq::be, 1).AND("id", orm::wq::le, 50);
+        world.select("id,randomnumber");
+        co_await world.async_exec_fetch_to(rows);
+    }
 
     auto one = orm::World();
     one.where(orm::world_info::cols::id, 1);
     co_await one.async_exec_one();
-
-    world.unlock_conn();
 
     client << "<p>async_exec_count:" << total << "</p>";
     client << "<p>" << world.sqlstring << "</p>";
