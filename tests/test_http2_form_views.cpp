@@ -446,14 +446,6 @@ TEST_CASE(http2_request_header_host_alias_restored)
     REQUIRE_EQ(peer->get_header("cookie"), "a=1");
 }
 
-namespace http::httpserver
-{
-std::shared_ptr<httppeer> acquire_peer()
-{
-    return std::make_shared<httppeer>();
-}
-} // namespace http::httpserver
-
 TEST_CASE(http2_unknown_frame_and_reserved_stream_bit_ignored)
 {
     http::http2parse parser;
