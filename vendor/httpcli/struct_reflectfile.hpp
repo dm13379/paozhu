@@ -60,6 +60,7 @@ int jsoncli()
     }
     std::string filepath = current_run_path + "libs";
     auto filist          = tjf.readallfile(filepath);
+    std::ranges::sort(filist);
 
     std::string jsonreflect_headers_content;
     std::vector<std::string> filelists;
@@ -123,6 +124,7 @@ int jsoncli()
             }
         }
         filist = tjf.readallfile(include_jsontype_path.string());
+        std::ranges::sort(filist);
         for (unsigned int i = 0; i < filist.size(); i++)
         {
 
@@ -166,6 +168,7 @@ int jsoncli()
     {
         std::string jsonsamplepath = current_run_path + "libs";
         auto jsonlist              = jsonfilereflect::readalljsonfile(jsonsamplepath);
+        std::ranges::sort(jsonlist);
         for (unsigned int i = 0; i < jsonlist.size(); i++)
         {
             std::string rel          = jsonlist[i]; // 如 types/json_ref_obj

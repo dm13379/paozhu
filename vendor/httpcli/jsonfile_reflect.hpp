@@ -578,12 +578,7 @@ class jsonfile_hwriter
         }
         out += "}// namespace " + ns + "\n#endif\n";
 
-        std::unique_ptr<std::FILE, int (*)(std::FILE *)> fp(std::fopen(filename.c_str(), "wb"), std::fclose);
-        if (!fp.get())
-        {
-            return;
-        }
-        fwrite(&out[0], 1, out.size(), fp.get());
+        write_file_if_changed(filename, out);
     }
 
   private:

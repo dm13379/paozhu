@@ -9,6 +9,7 @@
 #include <string>
 #include <iostream>
 #include <filesystem>
+#include "generated_file.hpp"
 
 namespace fs = std::filesystem;
 
@@ -1370,13 +1371,6 @@ static unsigned int _paozhu_json_skip_value(const std::string &_json_data, unsig
                      const std::vector<struct obj_reflect_type> &methodpathfile,
                      const std::string &headerfilename)
     {
-        std::unique_ptr<std::FILE, int (*)(std::FILE *)> fp(std::fopen(filename.c_str(), "wb"), std::fclose);
-
-        if (!fp.get())
-        {
-            return;
-        }
-
         std::string namespacename;
         if (methodpathfile.size() > 0)
         {
@@ -1420,7 +1414,6 @@ static constexpr struct jr_esc_tab_t
     }
 } jr_esc_tab{};
 )";
-        fwrite(&header_content[0], 1, header_content.size(), fp.get());
 
         bool _need_rawjson = false;
         for (unsigned int i = 0; i < methodpathfile.size(); i++)
@@ -1433,27 +1426,19 @@ static constexpr struct jr_esc_tab_t
         }
         if (_need_rawjson)
         {
-            std::string rawjson_helper = rawjson_skip_helper();
-            fwrite(&rawjson_helper[0], 1, rawjson_helper.size(), fp.get());
+            header_content += rawjson_skip_helper();
         }
 
         for (unsigned int i = 0; i < methodpathfile.size(); i++)
         {
-            header_content.clear();
-            header_content = createjsonobj(methodpathfile[i], &methodpathfile);
-            fwrite(&header_content[0], 1, header_content.size(), fp.get());
+            header_content += createjsonobj(methodpathfile[i], &methodpathfile);
         }
 
-        header_content.clear();
         if (namespacename.size() > 0)
         {
-
             header_content.append("\n}\n");
         }
-        if (header_content.size() > 0)
-        {
-            fwrite(&header_content[0], 1, header_content.size(), fp.get());
-        }
+        write_file_if_changed(filename, header_content);
     }
     // [REFLECT-ERROR] channel: field types with no emitter branch are collected here;
     // the jsoncli driver prints them and exits non-zero.
@@ -5098,13 +5083,6 @@ unsigned int json_decode(std::vector<)";
                                  const std::string &content,
                                  const std::vector<std::string> hfiles)
     {
-        std::unique_ptr<std::FILE, int (*)(std::FILE *)> fp(std::fopen(filename.c_str(), "wb"), std::fclose);
-
-        if (!fp.get())
-        {
-            return;
-        }
-
         std::string header_content = R"(#pragma once
 #include <sstream>
 #include <string>
@@ -5152,9 +5130,8 @@ inline void json_encode_to(std::string &_out, unsigned long long json_reflect_va
 }
 }
 )";
-        fwrite(&header_content[0], 1, header_content.size(), fp.get());
-
-        fwrite(&content[0], 1, content.size(), fp.get());
+        header_content += content;
+        write_file_if_changed(filename, header_content);
     }
 
   public:

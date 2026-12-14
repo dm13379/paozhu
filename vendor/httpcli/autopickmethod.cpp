@@ -14,12 +14,9 @@
 #include <vector>
 #include <filesystem>
 #include <iostream>
-#include <sys/types.h>
-#include <sys/stat.h>
 
 #ifdef WIN32
 #include <io.h>
-#define stat _stat
 #define isatty _isatty
 #define fileno _fileno
 #else
@@ -27,7 +24,6 @@
 #endif
 
 #include "autopickcontrolmethod.hpp"
-#include "md5.h"
 
 namespace fs = std::filesystem;
 bool stringcasecmp(std::string_view str1, std::string_view str2)
@@ -111,6 +107,7 @@ void make_all_directory(const std::string &path, const std::string &pathname)
 }
 
 int main(int argc, char *argv[])
+try
 {
 
     std::string current_run_path    = "";
@@ -152,8 +149,6 @@ int main(int argc, char *argv[])
     std::map<std::string, bool> ns_warned;
     // 全仓索引：注解函数名 → 是否协程。第一遍扫描时填，第二遍用它定 pre 的槽位
     std::map<std::string, bool> sig_is_co;
-    // 本轮还有注解的文件（缓存键 = 去扩展名的相对路径），用来清理缓存里的残留条目
-    std::set<std::string> seen_files;
 
     std::string src_path = current_run_path + "controller/src";
 
@@ -165,29 +160,8 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    fs::path cache_path = current_run_path + "cache";
-    if (!fs::exists(cache_path))
-    {
-        fs::create_directories(cache_path);
-        fs::permissions(cache_path,
-                        fs::perms::owner_all | fs::perms::group_all | fs::perms::others_read,
-                        fs::perm_options::add);
-    }
-    // md5 hash => filetime
-
     auto plist = lp.listpath(src_path);
-
-    std::string cache_file_path = current_run_path + "cache/method_notes.data";
-
-    std::map<std::string, struct http::file_regitem> reginfo_list = lp.loadcacheinfo(cache_file_path);
-
-    struct stat sessfileinfo;
-    std::string md5hash;
-    std::string hash_value;
-    std::string mttime_value;
     std::string domain_value;
-    struct http::file_regitem cahce_info;
-    bool is_must_again = false;
     for (unsigned int i = 0; i < plist.size(); i++)
     {
         std::string filename;// = src_path;// get_filename(plist[i]);
@@ -236,76 +210,17 @@ int main(int argc, char *argv[])
 
         if (method_item.size() > 0)
         {
-            seen_files.insert(plist[i]);
-            md5hash.clear();
-            mttime_value.clear();
-            for (unsigned int j = 0; j < method_item.size(); j++)
+            for (const auto &method : method_item)
             {
-                md5hash.append(method_item[j].pre);
-                md5hash.append(method_item[j].func);
-                md5hash.append(method_item[j].urlpath);
-                // 返回类型必须进 hash：.h 里声明的就是 "<func_type> <func>(...)"，
-                // 只把 sync 改成 coro（注解文本一字不动）时，漏了它 .h 就不会重建，
-                // 于是 .h 还声明着 std::string，而生成表已经把它放进 co 槽位 —— 编译期才炸。
-                md5hash.append(method_item[j].func_type);
-                // mask_code / rate_time / rate_num 进 hash：只改后缀里的数字也得重建 .h
-                md5hash.append(std::to_string(method_item[j].mask_code));
-                md5hash.append(std::to_string(method_item[j].rate_time));
-                md5hash.append(std::to_string(method_item[j].rate_num));
-                // title 不进 .h，和上面三个后缀字段一起进 hash，保持"后缀改了缓存就过期"这条口径
-                md5hash.append(method_item[j].title);
                 // 第一遍：把本文件注解函数的返回类型登记进全仓索引。
                 // pre 常常定义在别的文件里（admin_islogin 这类共用前置），只在本文件里嗅探
                 // 签名会漏，漏了就默认按 sync 处理。先全扫一遍，第二遍再按这个索引定夺。
-                sig_is_co.emplace(method_item[j].func, method_item[j].is_co);
+                sig_is_co.emplace(method.func, method.is_co);
             }
-            hash_value = http::md5(md5hash);
-
-            filename.clear();
-            filename.append(current_run_path);
-            filename.append("controller/include/");
-            // create custom directory
+            filename = current_run_path + "controller/include/";
             make_all_directory(filename, plist[i]);
-
-            filename.append(plist[i]);
-
-            std::string fileinh = filename + ".h";
-            filename            = plist[i];
-
-            memset(&sessfileinfo, 0, sizeof(sessfileinfo));
-            if (stat(fileinh.c_str(), &sessfileinfo) == 0)
-            {
-                if (sessfileinfo.st_mode & S_IFREG)
-                {
-                    mttime_value = std::to_string(sessfileinfo.st_mtime);
-                }
-            }
-            cahce_info = reginfo_list[filename];
-
-            if (cahce_info.filehash.size() > 0 && cahce_info.filehash == hash_value && mttime_value.size() > 0 &&
-                mttime_value == cahce_info.filetime)
-            {
-            }
-            else
-            {
-
-                lp.createhfile(fileinh, method_item, domain_value, is_file_domain);
-
-                memset(&sessfileinfo, 0, sizeof(sessfileinfo));
-                if (stat(fileinh.c_str(), &sessfileinfo) == 0)
-                {
-                    if (sessfileinfo.st_mode & S_IFREG)
-                    {
-                        mttime_value = std::to_string(sessfileinfo.st_mtime);
-                    }
-                }
-
-                cahce_info.filename    = filename;
-                cahce_info.filetime    = mttime_value;
-                cahce_info.filehash    = hash_value;
-                reginfo_list[filename] = cahce_info;
-                is_must_again          = true;
-            }
+            lp.createhfile(filename + plist[i] + ".h", method_item, domain_value, is_file_domain);
+            filename = plist[i];
 
             for (unsigned int j = 0; j < method_item.size(); j++)
             {
@@ -340,23 +255,6 @@ int main(int argc, char *argv[])
             header_lists.emplace_back(filename);
         }
     }
-
-    // 缓存只留这一轮还有注解的文件：删除（或注解被全部摘掉）的 controller 文件如果不清，
-    // cache/method_notes.data 会一直变大；更麻烦的是那条过期记录会在同名文件回来时被当成
-    // "没变过"而跳过 .h 重建。
-    for (auto it = reginfo_list.begin(); it != reginfo_list.end();)
-    {
-        if (seen_files.count(it->first) == 0)
-        {
-            it = reginfo_list.erase(it);
-        }
-        else
-        {
-            ++it;
-        }
-    }
-
-    lp.savecacheinfo(cache_file_path, reginfo_list);
 
     // — 第二遍：pre 的返回类型按全仓索引补齐 —
     // pickfile 只在本文件里嗅探 pre 的签名，跨文件的（pre 定义在另一个 controller 里）
@@ -743,6 +641,11 @@ int main(int argc, char *argv[])
     automethod_content +=
 "\n    }\n\n}\n\n#endif\n";
 
-    http::write_file_if_changed(current_method_file, automethod_content);
+    write_file_if_changed(current_method_file, automethod_content);
     return 0;
+}
+catch (const std::exception &error)
+{
+    std::cerr << "[ROUTE-ERROR] " << error.what() << std::endl;
+    return 1;
 }

@@ -96,7 +96,6 @@ end
 target("paozhu_pre")
     set_kind("binary")
     add_files("vendor/httpcli/autopickmethod.cpp")
-    add_files("vendor/httpserver/src/md5.cpp")
 
 target("paozhu")
     if is_mode("debug") then

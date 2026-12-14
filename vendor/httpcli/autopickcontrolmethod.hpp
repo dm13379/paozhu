@@ -26,6 +26,7 @@
 #include <cstring>
 #include <string_view>
 #include <limits>
+#include "generated_file.hpp"
 #include <set>
 namespace http
 {
@@ -58,49 +59,6 @@ struct reg_autoitem
     // line number of the annotation in source; emitted as trailing comment in the generated reg_raw line
     unsigned int line_no = 0;
 };
-struct file_regitem
-{
-    std::string filename;
-    std::string filetime;
-    std::string filehash;
-};
-
-// make 只看 mtime：paozhu_pre 每次构建都跑，无条件重写会把生成文件的依赖者一起拖脏，
-// 所以内容没变就不落盘。与视图生成器里的同名成员同义，两处各自独立（不在同一个 TU）。
-inline bool write_file_if_changed(const std::string &path, const std::string &content)
-{
-    std::string oldcontent;
-    std::FILE *rf = std::fopen(path.c_str(), "rb");
-    if (rf)
-    {
-        std::fseek(rf, 0, SEEK_END);
-        long n = std::ftell(rf);
-        std::fseek(rf, 0, SEEK_SET);
-        if (n > 0)
-        {
-            oldcontent.resize(n);
-            auto nread = std::fread(&oldcontent[0], 1, n, rf);
-            oldcontent.resize(nread);
-        }
-        std::fclose(rf);
-        if (oldcontent == content)
-        {
-            return false;
-        }
-    }
-    std::FILE *wf = std::fopen(path.c_str(), "wb");
-    if (wf == nullptr)
-    {
-        std::cout << " [!] cannot write file: " << path << std::endl;
-        return false;
-    }
-    if (!content.empty())
-    {
-        std::fwrite(&content[0], 1, content.size(), wf);
-    }
-    std::fclose(wf);
-    return true;
-}
 
 // 函数签名里 '(' 之前的 token 序列去掉限定词就是返回类型。旧规则只认第一个长度 >5 的 token，
 // 于是 inline / static 会被当成类型，而 int 这类短类型整个丢掉
@@ -258,112 +216,6 @@ bool str_casecmp_pre(std::string_view str1, std::string_view str2, unsigned int 
 class pickcontrol
 {
   public:
-    void savecacheinfo(const std::string &methodpathfile, const std::map<std::string, struct file_regitem> &info_list)
-    {
-
-        std::unique_ptr<std::FILE, int (*)(std::FILE *)> f(fopen(methodpathfile.c_str(), "wb"), std::fclose);
-        if (f == nullptr)
-        {
-            return;
-        }
-        std::string c_content;
-
-        for (const auto &[first, second] : info_list)
-        {
-            c_content.append(second.filename);
-            c_content.push_back(',');
-            c_content.append(second.filetime);
-            c_content.push_back(',');
-            c_content.append(second.filehash);
-            c_content.push_back(0x0A);
-        }
-        fwrite(&c_content[0], 1, c_content.size(), f.get());
-    }
-    std::map<std::string, struct file_regitem> loadcacheinfo(const std::string &methodpathfile)
-    {
-        std::map<std::string, struct file_regitem> reginfo_temp;
-        struct file_regitem str_temp;
-        std::string c_content;
-        std::unique_ptr<std::FILE, int (*)(std::FILE *)> f(fopen(methodpathfile.c_str(), "rb"), std::fclose);
-        if (f == nullptr)
-        {
-            return reginfo_temp;
-        }
-        fseek(f.get(), 0, SEEK_END);
-        unsigned int file_size = ftell(f.get());
-        fseek(f.get(), 0, SEEK_SET);
-        c_content.resize(file_size);
-        file_size = fread(&c_content[0], 1, file_size, f.get());
-        c_content.resize(file_size);
-
-        std::string tempstr;
-        unsigned char foffset = 0;
-        for (unsigned int i = 0; i < file_size; i++)
-        {
-            if (c_content[i] == 0x0A)
-            {
-                str_temp.filehash               = tempstr;
-                reginfo_temp[str_temp.filename] = str_temp;
-
-                str_temp.filename.clear();
-                str_temp.filetime.clear();
-                str_temp.filehash.clear();
-                foffset = 0;
-                tempstr.clear();
-                continue;
-            }
-            if (c_content[i] == ',')
-            {
-                if (foffset == 0)
-                {
-                    str_temp.filename = tempstr;
-                    tempstr.clear();
-                    foffset = 1;
-                }
-                else if (foffset == 1)
-                {
-                    str_temp.filetime = tempstr;
-                    tempstr.clear();
-                    foffset = 2;
-                }
-                else
-                {
-                    str_temp.filehash = tempstr;
-                    tempstr.clear();
-                    foffset = 0;
-                }
-                continue;
-            }
-            if (c_content[i] == 0x20 || c_content[i] == '\t')
-            {
-                continue;
-            }
-            tempstr.push_back(c_content[i]);
-        }
-        if (tempstr.size() > 0)
-        {
-            if (foffset == 0)
-            {
-                str_temp.filename = tempstr;
-                tempstr.clear();
-                foffset = 1;
-            }
-            else if (foffset == 1)
-            {
-                str_temp.filetime = tempstr;
-                tempstr.clear();
-                foffset = 2;
-            }
-            else
-            {
-                str_temp.filehash = tempstr;
-                tempstr.clear();
-                foffset = 0;
-            }
-            reginfo_temp[str_temp.filename] = str_temp;
-        }
-        return reginfo_temp;
-    }
     std::vector<std::string> listpath(const std::string &methodpath)
     {
         fs::path tagetpath = methodpath;

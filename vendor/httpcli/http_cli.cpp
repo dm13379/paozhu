@@ -38,6 +38,7 @@ g++ http_cli.cpp -std=c++23 -I../httpserver/include -I../../common \
  ../httpserver/src/clientdatacache.cpp -g -fsanitize=address
 */
 int main(int argc, char *argv[])
+try
 {
     std::string commandstr;
     if (argc == 1)
@@ -284,4 +285,9 @@ int main(int argc, char *argv[])
     }
 
     return 0;
+}
+catch (const std::exception &error)
+{
+    std::cerr << "[CLI-ERROR] " << error.what() << std::endl;
+    return 1;
 }
