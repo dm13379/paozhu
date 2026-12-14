@@ -5,20 +5,12 @@
 // Thread-switch test: the sync business function must run on a clientrunpool worker
 // thread, and the coroutine must resume on its own strand thread after every hop.
 //
-// 本文件暂时没有构建目标：它调 get_server_app()，那个单例定义在 server.cpp，而 server.cpp 又调控制器
-// 与视图的注册入口，能补齐符号的是整个框架而不是几个 .cpp；并且它必须和框架用同一套 ENABLE_* 宏编译——
-// httpserver 与 ThreadPool 里有这些宏保护的成员，宏集不一致会读到错位的成员，用例红在别的地方。
-// 所以 tests/CMakeLists.txt 把它排除在自动发现之外，等框架源码收成一份共享对象库再挂回测试目标。
-// 手动编法：拿框架任一源文件的编译命令（宏与头路径都对）把本文件编成一枚 .o，再拿主程序的链接命令
-// 去掉入口 TU、换上这枚 .o 重链。退出码 0 = 全过；非 0 = 有用例失败。
+// 本测试用 get_server_app() 驱动真实业务线程池。与主程序共用框架对象和 ENABLE_*
+// 定义，保证 httpserver 和 ThreadPool 的成员布局一致。测试提供自己的 main。
 //
-// There is no build target for this file yet: it calls get_server_app(), a singleton defined in
-// server.cpp, which in turn calls the controller and view registration entry points — the symbol
-// closure is the whole app, not a few extra sources. It also has to be compiled with the same
-// ENABLE_* defines the framework uses, because httpserver and ThreadPool keep members behind those
-// guards; a mismatched define set reads misaligned members and the cases fail for the wrong reason.
-// Build it by hand with the framework's own compile flags for one object file, then relink with the
-// main program's link line minus its entry translation unit. Exit 0 = all passed; non-zero = failures.
+// This test drives the server's real pool via get_server_app(). It shares framework
+// objects and ENABLE_* definitions with the application to keep the layout of
+// httpserver and ThreadPool consistent, and supplies its own main.
 
 #include <atomic>
 #include <chrono>
