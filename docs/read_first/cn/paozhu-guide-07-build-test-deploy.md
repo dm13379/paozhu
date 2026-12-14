@@ -23,7 +23,7 @@
 
 顶层选项（`CMakeLists.txt:26-70, 813-814`）：
 
-- 未指定构建类型时强制 Debug（`:19-24`）；C++20 严格模式（`:131-133`）；产物输出到 `bin/`，sanitizer 构建输出到 `bin_san/`（`:157-162`）；
+- 未指定构建类型时强制 Debug（`:19-24`）；C++23 严格模式；产物输出到 `bin/`，sanitizer 构建输出到 `bin_san/`（`:157-162`）；
 - **默认 OFF**：`ENABLE_VCPKG`、`ENABLE_VIEWSO`/`ENABLE_MODELSO`、`ENABLE_GD`、`ENABLE_BENCHMARK`、`ENABLE_OFFICE`、`ENABLE_IMAGE`、`ENABLE_PDF`、`ENABLE_SMS`、`ENABLE_WEBPAY`、`ENABLE_CHART`、`ENABLE_ZIP`、`ENABLE_SQLITE`、`ENABLE_FASTCGI`、`ENABLE_REDIS`、`ENABLE_TESTS`、`ENABLE_TSAN/UBSAN`、`ENABLE_LTO`、`ENABLE_CONF_INSTALL`；
 - **默认 ON**：`ENABLE_WEBSOCKETS_CLIENT`、`ENABLE_SOCKETS_CLIENT`、`ENABLE_MQTT_CLIENT`；
 - 联动：`ENABLE_BENCHMARK` 强制 LTO（`:69-74`）；`ENABLE_OFFICE` 自动开 `ENABLE_ZIP`（`:97-101`）；Debug 强制 ASan + `DEBUG`（`:434-456`）；
@@ -38,7 +38,7 @@ cmake --build build -j
 
 ### 2.2 xmake（Windows 一线支持）
 
-`xmake.lua:1-8` 指定 C++20/debug-release；`add_requires("openssl3")`、`asio/zlib/brotli/sqlite3`（`:34-35`）；构建目标包括 `paozhu_pre`、`paozhu`（debug 带 ASan，入口 `main_dev.cpp`）、`paozhu_empty`、`paozhu_cli`。
+`xmake.lua:1-8` 指定 C++23/debug-release；`add_requires("openssl3")`、`asio/zlib/brotli/sqlite3`（`:34-35`）；构建目标包括 `paozhu_pre`、`paozhu`（debug 带 ASan，入口 `main_dev.cpp`）、`paozhu_empty`、`paozhu_cli`。
 
 ```bash
 xmake f -y && xmake
@@ -73,7 +73,7 @@ xmake f -y && xmake
 
 ### 3.1 自研极简框架
 
-`tests/test_framework.hpp:1-20`：C++20 `source_location` + concept + `inline` 计数器，宏 `TEST_CASE/REQUIRE/REQUIRE_EQ`（`:95-120`），静态对象构造时自动注册（`Registry`，`:24-60`），退出码 0 表示全部通过，1 表示有失败。
+`tests/test_framework.hpp:1-20`：`source_location` + concept + `inline` 计数器，宏 `TEST_CASE/REQUIRE/REQUIRE_EQ`（`:95-120`），静态对象构造时自动注册（`Registry`，`:24-60`），退出码 0 表示全部通过，1 表示有失败。
 
 ### 3.2 构建与运行
 
@@ -140,17 +140,17 @@ cmake --build build -j && ctest --test-dir build --output-on-failure [-L <标签
 
 ### 5.2 GitHub Actions
 
-5 个 workflow 全部 `on: [push]`，**只做编译验证**：
+5 个工作流由推送触发。
 
 | 文件 | 平台 | 命令 |
 |---|---|---|
-| `ubuntu.yml` | ubuntu-latest | apt 安装 brotli/ssl/zlib → `cmake . && make` |
+| `ubuntu.yml` | ubuntu-latest | CMake → `paozhu`, `paozhu_cli` → CTest (`test_http2_headers_split`, `test_http2_hpack_encoder`) |
 | `macos.yml` | macos-latest | brew 安装 cmake/asio/zlib/brotli → `cmake . -B build && cmake --build build` |
 | `windows.yml` | windows-latest | setup-xmake → `xmake f -a x64 -y && xmake` |
 | `vcpkg.yml` | windows-latest | vcpkg + ninja + MSVC |
 | `expanpack.yml` | windows-latest | 探索性 vcpkg 包展开 |
 
-**缺口**：无测试阶段、无发布阶段。回归保护依赖开发者手动跑 CTest 与探针。
+完整测试集和独立探针仍需另行运行。
 
 ---
 

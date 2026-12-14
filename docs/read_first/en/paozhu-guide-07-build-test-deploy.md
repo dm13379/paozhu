@@ -23,7 +23,7 @@ The tradeoff: CI only does compile verification, no tests. Regression protection
 
 Top-level options (`CMakeLists.txt:26-70, 813-814`):
 
-- Forces Debug when build type unspecified (`:19-24`); C++20 strict mode (`:131-133`); output to `bin/`, sanitizer builds output to `bin_san/` (`:157-162`);
+- Forces Debug when build type unspecified (`:19-24`); C++23 strict mode; output to `bin/`, sanitizer builds output to `bin_san/` (`:157-162`);
 - **Default OFF**: `ENABLE_VCPKG`, `ENABLE_VIEWSO`/`ENABLE_MODELSO`, `ENABLE_GD`, `ENABLE_BENCHMARK`, `ENABLE_OFFICE`, `ENABLE_IMAGE`, `ENABLE_PDF`, `ENABLE_SMS`, `ENABLE_WEBPAY`, `ENABLE_CHART`, `ENABLE_ZIP`, `ENABLE_SQLITE`, `ENABLE_FASTCGI`, `ENABLE_REDIS`, `ENABLE_TESTS`, `ENABLE_TSAN/UBSAN`, `ENABLE_LTO`, `ENABLE_CONF_INSTALL`;
 - **Default ON**: `ENABLE_WEBSOCKETS_CLIENT`, `ENABLE_SOCKETS_CLIENT`, `ENABLE_MQTT_CLIENT`;
 - Couplings: `ENABLE_BENCHMARK` forces LTO (`:69-74`); `ENABLE_OFFICE` auto-enables `ENABLE_ZIP` (`:97-101`); Debug forces ASan + `DEBUG` (`:434-456`);
@@ -38,7 +38,7 @@ cmake --build build -j
 
 ### 2.2 xmake (Windows First-Class Support)
 
-`xmake.lua:1-8` specifies C++20 / debug-release; `add_requires("openssl3")`, `asio/zlib/brotli/sqlite3` (`:34-35`); build targets include `paozhu_pre`, `paozhu` (debug with ASan, entry `main_dev.cpp`), `paozhu_empty`, `paozhu_cli`.
+`xmake.lua:1-8` specifies C++23 / debug-release; `add_requires("openssl3")`, `asio/zlib/brotli/sqlite3` (`:34-35`); build targets include `paozhu_pre`, `paozhu` (debug with ASan, entry `main_dev.cpp`), `paozhu_empty`, `paozhu_cli`.
 
 ```bash
 xmake f -y && xmake
@@ -73,7 +73,7 @@ At end, the script renames itself to `mini_project.sh.bak` to prevent re-executi
 
 ### 3.1 Custom Minimal Framework
 
-`tests/test_framework.hpp:1-20`: C++20 `source_location` + concept + `inline` counters, macros `TEST_CASE/REQUIRE/REQUIRE_EQ` (`:95-120`). Static objects auto-register on construction (`Registry`, `:24-60`). Exit code 0 = all pass, 1 = some failed.
+`tests/test_framework.hpp:1-20`: `source_location` + concept + `inline` counters, macros `TEST_CASE/REQUIRE/REQUIRE_EQ` (`:95-120`). Static objects auto-register on construction (`Registry`, `:24-60`). Exit code 0 = all pass, 1 = some failed.
 
 ### 3.2 Build and Run
 
@@ -140,17 +140,17 @@ By theme: security audit / review ~92, HTTP/2 protocol and send pipeline ~68, OR
 
 ### 5.2 GitHub Actions
 
-All 5 workflows run `on: [push]`, **compile verification only**:
+All five workflows run on push.
 
 | File | Platform | Commands |
 |---|---|---|
-| `ubuntu.yml` | ubuntu-latest | apt install brotli/ssl/zlib → `cmake . && make` |
+| `ubuntu.yml` | ubuntu-latest | CMake → `paozhu`, `paozhu_cli` → CTest (`test_http2_headers_split`, `test_http2_hpack_encoder`) |
 | `macos.yml` | macos-latest | brew install cmake/asio/zlib/brotli → `cmake . -B build && cmake --build build` |
 | `windows.yml` | windows-latest | setup-xmake → `xmake f -a x64 -y && xmake` |
 | `vcpkg.yml` | windows-latest | vcpkg + ninja + MSVC |
 | `expanpack.yml` | windows-latest | Exploratory vcpkg package expansion |
 
-**Gap**: no test phase, no release phase. Regression protection depends on developers running CTest and probes manually.
+Run the full test suite and standalone probes separately.
 
 ---
 

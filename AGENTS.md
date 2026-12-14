@@ -2,11 +2,11 @@
 
 ## I. Project Overview
 
-Paozhu (炮竹) is a high-performance C++20 web framework built on the Asio asynchronous networking library, supporting HTTP/HTTPS/HTTP2 protocols. The framework adopts an MVC architecture and integrates ORM, template engine, coroutine support, and a rich set of functional modules.
+Paozhu (炮竹) is a high-performance C++23 web framework built on the Asio asynchronous networking library, supporting HTTP/HTTPS/HTTP2 protocols. The framework adopts an MVC architecture and integrates ORM, template engine, coroutine support, and a rich set of functional modules.
 
 ### Core Features
 - **Asynchronous I/O**: Asio‑based non‑blocking network model
-- **Coroutine Support**: Use C++20 `co_await` for asynchronous code
+- **Coroutine Support**: Use `co_await` for asynchronous code
 - **HTTP/HTTP2**: Native support for HTTP/1.1 and HTTP/2
 - **ORM**: Built‑in ORM with MySQL PostgreSQL and SQLite support
 - **OCSP Stapling**: Automatic OCSP stapling
@@ -14,7 +14,9 @@ Paozhu (炮竹) is a high-performance C++20 web framework built on the Asio asyn
 - **Modular Extensions**: Image processing, Excel, Word, PDF, chart generation, etc.
 
 ### Compilation Standards
-- C++20 or later
+- C++23 or later, CMake 3.21+, GCC 13+ when using GCC
+- [Migrate the build environment](README_EN.md#cpp23). Generators, tests and runtime-compiled views share the server's language baseline.
+- A borrow across a suspension point requires a live owner and valid backing storage. Compare normal completion, early exits and exceptions before changing ownership.
 - OpenSSL 3.0+ (for SSL/TLS)
 - Cross‑platform: macOS, Linux, Windows
 
@@ -462,7 +464,7 @@ std::string crud_delete(std::shared_ptr<httppeer> peer)
 
 ### 4.7 Coroutine Controller Pattern
 
-Controllers can be written using C++20 coroutines for non‑blocking asynchronous I/O. The framework automatically detects the return type and dispatches accordingly.
+Controllers can be written using coroutines for non‑blocking asynchronous I/O. The framework automatically detects the return type and dispatches accordingly.
 
 **Key rules**:
 - Return type: `asio::awaitable<std::string>` (instead of `std::string`)
@@ -2083,7 +2085,7 @@ hand to "fix" a signature, its mtime only makes the next build overwrite it.
 ## XII. Technology Stack Dependencies
 
 ### Core Dependencies
-- **C++20** – Programming language standard
+- **C++23** – Programming language standard
 - **Asio** – Asynchronous networking library
 - **OpenSSL 3.0+** – SSL/TLS encryption
 
@@ -2100,7 +2102,7 @@ hand to "fix" a signature, its mtime only makes the next build overwrite it.
   (it is always in the source list) but its `#ifndef ENABLE_SQLITE` stubs win, so a
   `dbtype = sqlite` section fails at connect time with
   `SQLite support not compiled. Rebuild with -DENABLE_SQLITE=ON` instead of crashing.
-- Supports both **C++20 coroutines** (asynchronous) and **synchronous** operation.
+- Supports both **coroutines** (asynchronous) and **synchronous** operation.
 
 ### Optional Dependencies
 - **Redis** – Session storage

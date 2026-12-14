@@ -2,11 +2,11 @@
 
 ## 一、项目概述
 
-Paozhu (炮竹) 是一个高性能的 C++20 Web 框架，基于 Asio 异步网络库构建，支持 HTTP/HTTPS/HTTP2 协议。框架采用 MVC 架构，内置 ORM、模板引擎、协程支持和丰富的功能模块。
+Paozhu (炮竹) 是一个高性能的 C++23 Web 框架，基于 Asio 异步网络库构建，支持 HTTP/HTTPS/HTTP2 协议。框架采用 MVC 架构，内置 ORM、模板引擎、协程支持和丰富的功能模块。
 
 ### 核心特性
 - **异步 IO**: 基于 Asio 的异步非阻塞网络模型
-- **协程支持**: C++20 co_await 关键字编写异步代码
+- **协程支持**: co_await 关键字编写异步代码
 - **HTTP/HTTP2**: 原生支持 HTTP/1.1 和 HTTP/2 协议
 - **ORM**: 内置 ORM，支持 MySQL PostgreSQL 和 SQLite
 - **OCSP Stapling**: 自动 OCSP stapling 支持
@@ -14,7 +14,9 @@ Paozhu (炮竹) 是一个高性能的 C++20 Web 框架，基于 Asio 异步网�
 - **模块扩展**: 图片处理、Excel、Word、PDF、图表等
 
 ### 编译标准
-- C++20 或更高
+- C++23 或更高，CMake 3.21+，使用 GCC 时要求 13+
+- [迁移构建环境](README_CN.md#cpp23)。生成器、测试及运行时编译的视图与主程序共用语言基线。
+- 跨协程挂起点借用数据时，须确保所有者存活且存储保持有效。改动所有权前先对照正常、提前退出与异常路径。
 - OpenSSL 3.0+ (SSL/TLS 支持)
 - 跨平台: macOS, Linux, Windows
 
@@ -460,7 +462,7 @@ std::string crud_delete(std::shared_ptr<httppeer> peer)
 
 ### 4.7 协程控制器模式
 
-控制器可以使用 C++20 协程编写，实现非阻塞异步 IO。框架会根据返回类型自动检测并选择对应的执行方式。
+控制器可以使用 协程编写，实现非阻塞异步 IO。框架会根据返回类型自动检测并选择对应的执行方式。
 
 **核心规则**:
 - 返回类型: `asio::awaitable<std::string>`（替代 `std::string`）
@@ -1979,7 +1981,7 @@ mtime（`cache/method_notes.data`），所以把控制器在 `std::string` 和
 ## 十二、技术栈依赖
 
 ### 核心依赖
-- **C++20** - 编程语言标准
+- **C++23** - 编程语言标准
 - **Asio** - 异步网络库
 - **OpenSSL 3.0+** - SSL/TLS 加密
 
@@ -1994,7 +1996,7 @@ mtime（`cache/method_notes.data`），所以把控制器在 `std::string` 和
   源文件列表中），但生效的是其中 `#ifndef ENABLE_SQLITE` 的存根实现，因此 `dbtype = sqlite`
   的节会在连接时报
   `SQLite support not compiled. Rebuild with -DENABLE_SQLITE=ON`，而不是崩溃。
-- 同时支持 **C++20 协程**（异步）和**同步**两种调用方式
+- 同时支持 **协程**（异步）和**同步**两种调用方式
 
 ### 可选依赖
 - **Redis** - 会话存储

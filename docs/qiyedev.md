@@ -1,6 +1,6 @@
 # C++ Web 框架开发企业后台所需模块清单（Paozhu 适配版）
 
-> 说明：本表基于 **Paozhu C++20 Web 框架** 的实际内置能力审核修订。
+> 说明：本表基于 **Paozhu C++23 Web 框架** 的实际内置能力审核修订。
 > 状态图例：
 > - ✅ 内置 = Paozhu 已原生提供，无需引入第三方库
 > - 🔧 半内置 = Paozhu 提供能力基座，业务规则需少量自研
@@ -18,7 +18,7 @@
 | JSON 处理 | API 序列化 | nlohmann/json | ✅ 内置 | 删除第三方，用 `client.val` + `client.out_json()` |
 | 配置管理 | ini/yaml/toml 读取 | yaml-cpp/toml++ | ✅ 内置（ini） | 删除第三方，用 Paozhu `server.conf`/`orm.conf` 等 ini 配置 |
 | 日志系统 | 分级、轮转、异步 | spdlog/glog | ✅ 内置 | 删除第三方，用框架内置日志 |
-| 协程/线程池 | 高并发调度 | libco | ✅ 内置 | 删除第三方，用 Asio + C++20 `co_await` + 内置线程池（`cothreadnum`） |
+| 协程/线程池 | 高并发调度 | libco | ✅ 内置 | 删除第三方，用 Asio + `co_await` + 内置线程池（`cothreadnum`） |
 | HTTP/2 | 多路复用协议 | （原文档遗漏） | ✅ 内置 | **新增**：`http2_parse.cpp`，`http2_enable=1` 开启 |
 
 ---

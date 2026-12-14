@@ -50,7 +50,7 @@ Generated functions have a unified signature: `std::string f(const struct view_p
 3. **Two output forms**:
    - **Compiled into main program** (default): `templatefiletoframe_hcpp()` generates `http::view::<namespace>::<method>()` (`templateparsefile.hpp:647,831`);
    - **Standalone `.so` hot reload** (`ENABLE_VIEWSO`): `templatefiletocpp()` generates export functions with `PZ_DLL_ALIAS(http::view, view)` (`templateparse.hpp:364,432`). At runtime, `loadviewso()` performs `stat` check by filename, then `dlopen` and caches the callback (`loadviewso.cpp:34-105`);
-4. **Compile parameters**: from `conf/gcc.conf` (g++) and `conf/viewbuild.conf` (`-shared -fPIC -DENABLE_VIEWSO -std=c++20 -lz -lssl -lcrypto -ldl`, `templateparse.hpp:456-572`).
+4. **Compile parameters**: from `conf/gcc.conf` (g++) and `conf/viewbuild.conf` (`-shared -fPIC -DENABLE_VIEWSO -std=c++23 -lz -lssl -lcrypto -ldl`, `templateparse.hpp:456-572`).
 
 ### 2.4 Static Asset Serving
 

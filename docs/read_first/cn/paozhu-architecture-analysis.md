@@ -9,7 +9,7 @@
 
 ## 一、项目定位：一句话说清
 
-paozhu 是一个 **C++20 单体全栈 Web 框架**，核心主张是"用 C++ 写出脚本语言般的开发效率"。它把 HTTP/1.1 + 自研 HTTP/2 + WebSocket/MQTT/RPC + ORM + 编译型模板引擎 + JSON 反射 + 支付/OAuth/RBAC 等能力打包进**单个可执行文件**，通过 `ENABLE_*` 编译开关裁剪功能。该项目诞生于 2022 年，已承载 20+ 生产项目（`README_CN.md:7-11`）。
+paozhu 是一个 **C++23 单体全栈 Web 框架**，核心主张是"用 C++ 写出脚本语言般的开发效率"。它把 HTTP/1.1 + 自研 HTTP/2 + WebSocket/MQTT/RPC + ORM + 编译型模板引擎 + JSON 反射 + 支付/OAuth/RBAC 等能力打包进**单个可执行文件**，通过 `ENABLE_*` 编译开关裁剪功能。该项目诞生于 2022 年，已承载 20+ 生产项目（`README_CN.md:7-11`）。
 
 技术底座：standalone Asio 1.39.0（`asio/asio/version.hpp`）+ OpenSSL 3.0+，无 Boost 依赖，跨平台。
 
@@ -25,7 +25,7 @@ paozhu 是一个 **C++20 单体全栈 Web 框架**，核心主张是"用 C++ 写
 | 工具库 | 自研 JSON（`:1`）、二维码/验证码/SVG 图表（`:31`）、gzip/br 压缩缓存（`:12`）、SendMail（`:30`）、zip（`:43`）、xlsx/docx（`:44`）、图片处理（`:45`）、HTML→PDF `webpdf`（`:46`）、OAuth2.1/JWT（`:47`）、微信小程序支付（`:38`）、Socket/MQTT（`:39`） |
 | 演示 | 完整 Admin 后台（SaaS RBAC，`/admin/main`）（`:36`） |
 
-运行环境：C++20、asio/openssl/zlib/brotli，跨平台 Linux/macOS/Windows（`README_CN.md:49-53`）。
+运行环境：C++23、asio/openssl/zlib/brotli，跨平台 Linux/macOS/Windows（`README_CN.md:49-53`）。
 
 ---
 
@@ -78,7 +78,7 @@ paozhu 是一个 **C++20 单体全栈 Web 框架**，核心主张是"用 C++ 写
 ### 3.1 构建系统与 target
 
 CMake 顶层选项（`CMakeLists.txt:26-70, 813-814`）：
-- 构建默认：未指定时强制 Debug（`:19-24`）；C++20 严格模式（`:131-133`）；产物输出到 `bin/`（sanitizer 构建输出到 `bin_san/`，`:157-162`）。
+- 构建默认：未指定时强制 Debug（`:19-24`）；C++23 严格模式；产物输出到 `bin/`（sanitizer 构建输出到 `bin_san/`，`:157-162`）。
 - **功能开关（默认 OFF）**：`ENABLE_VCPKG`（`:27`）、`ENABLE_VIEWSO`/`ENABLE_MODELSO`（`:28-29`）、`ENABLE_GD`、`ENABLE_BENCHMARK`、`ENABLE_OFFICE`、`ENABLE_IMAGE`、`ENABLE_PDF`、`ENABLE_SMS`、`ENABLE_WEBPAY`、`ENABLE_CHART`、`ENABLE_ZIP`、`ENABLE_SQLITE`、`ENABLE_FASTCGI`、`ENABLE_REDIS`、`ENABLE_REDIS_CLIENT`（`:30-42`）、`ENABLE_TESTS`（`:49`）、`ENABLE_TSAN/UBSAN`（`:56-57`）、`ENABLE_LTO`（`:70`）、`ENABLE_CONF_INSTALL`（`:813`）。
 - **默认 ON**：`ENABLE_WEBSOCKETS_CLIENT`、`ENABLE_SOCKETS_CLIENT`、`ENABLE_MQTT_CLIENT`（`:46-48`）。
 - `ENABLE_BENCHMARK` 强制 LTO（`:69-74`）；`ENABLE_OFFICE` 自动开 `ENABLE_ZIP`（`:97-101`）。
@@ -125,7 +125,7 @@ xmake.lua 提供 Windows 一线支持（`xmake.lua:1-8,34-35,101-155`），依�
 
 ---
 
-## 四、网络核心：多 io_context + strand 单写者 + C++20 协程
+## 四、网络核心：多 io_context + strand 单写者 + 协程
 
 ### 4.1 四层并发骨架
 
@@ -293,6 +293,6 @@ WebSocket/MQTT/原生 TCP 的入站由首包嗅探分流（`client_tcp_loop`/`cl
 
 ## 十、一句话结论
 
-paozhu 是一个**"以代码生成换开发效率、以连接级串行化换并发正确性、以自研协议栈换零依赖部署"**的 C++20 全栈框架，其架构成熟度已在生产项目中得到验证；理解它的钥匙是"构建期生成 → 启动期确定性就绪 → 运行期 strand 单写者"这条主线，而运维时最需要盯住的是**生成物一致性、ORM 缓存失效、HTTP/2 已知简化边界**这三处。
+paozhu 是一个**"以代码生成换开发效率、以连接级串行化换并发正确性、以自研协议栈换零依赖部署"**的 C++23 全栈框架，其架构成熟度已在生产项目中得到验证；理解它的钥匙是"构建期生成 → 启动期确定性就绪 → 运行期 strand 单写者"这条主线，而运维时最需要盯住的是**生成物一致性、ORM 缓存失效、HTTP/2 已知简化边界**这三处。
 
 后续可深入方向（按需）：逐帧走一遍 HTTP/2 发送链、逐行分析 ORM 缓存接入点、梳理 RBAC/支付模块的完整调用路径。

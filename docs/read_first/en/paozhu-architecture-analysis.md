@@ -9,7 +9,7 @@
 
 ## I. Project Positioning: One Sentence
 
-Paozhu is a **C++20 monolithic full-stack web framework**. Its core proposition is "achieve script-language-like development efficiency in C++". It packages HTTP/1.1 + custom-built HTTP/2 + WebSocket/MQTT/RPC + ORM + compiled template engine + JSON reflection + payment/OAuth/RBAC into a **single executable**, with features stripped via `ENABLE_*` compile switches. The project started in 2022 and powers 20+ production systems (`README_CN.md:7-11`).
+Paozhu is a **C++23 monolithic full-stack web framework**. Its core proposition is "achieve script-language-like development efficiency in C++". It packages HTTP/1.1 + custom-built HTTP/2 + WebSocket/MQTT/RPC + ORM + compiled template engine + JSON reflection + payment/OAuth/RBAC into a **single executable**, with features stripped via `ENABLE_*` compile switches. The project started in 2022 and powers 20+ production systems (`README_CN.md:7-11`).
 
 Technical foundation: standalone Asio 1.39.0 (`asio/asio/version.hpp`) + OpenSSL 3.0+, no Boost dependency, cross-platform.
 
@@ -25,7 +25,7 @@ Feature panorama (31 items) at `README_CN.md:15-48`, grouped by capability domai
 | Tool Libraries | Custom JSON (`:1`), QR/captcha/SVG charts (`:31`), gzip/br compression cache (`:12`), SendMail (`:30`), zip (`:43`), xlsx/docx (`:44`), image processing (`:45`), HTML→PDF `webpdf` (`:46`), OAuth2.1/JWT (`:47`), WeChat mini-program payment (`:38`), Socket/MQTT (`:39`) |
 | Demo | Full Admin backend (SaaS RBAC, `/admin/main`) (`:36`) |
 
-Runtime: C++20, asio/openssl/zlib/brotli, cross-platform Linux/macOS/Windows (`README_CN.md:49-53`).
+Runtime: C++23, asio/openssl/zlib/brotli, cross-platform Linux/macOS/Windows (`README_CN.md:49-53`).
 
 ---
 
@@ -78,7 +78,7 @@ This is paozhu's most distinctive and most error-prone area — **many "source f
 ### 3.1 Build System and Targets
 
 CMake top-level options (`CMakeLists.txt:26-70, 813-814`):
-- Build default: forces Debug when unspecified (`:19-24`); C++20 strict mode (`:131-133`); output to `bin/` (sanitizer builds to `bin_san/`, `:157-162`).
+- Build default: forces Debug when unspecified (`:19-24`); C++23 strict mode; output to `bin/` (sanitizer builds to `bin_san/`, `:157-162`).
 - **Feature switches (default OFF)**: `ENABLE_VCPKG` (`:27`), `ENABLE_VIEWSO`/`ENABLE_MODELSO` (`:28-29`), `ENABLE_GD`, `ENABLE_BENCHMARK`, `ENABLE_OFFICE`, `ENABLE_IMAGE`, `ENABLE_PDF`, `ENABLE_SMS`, `ENABLE_WEBPAY`, `ENABLE_CHART`, `ENABLE_ZIP`, `ENABLE_SQLITE`, `ENABLE_FASTCGI`, `ENABLE_REDIS`, `ENABLE_REDIS_CLIENT` (`:30-42`), `ENABLE_TESTS` (`:49`), `ENABLE_TSAN/UBSAN` (`:56-57`), `ENABLE_LTO` (`:70`), `ENABLE_CONF_INSTALL` (`:813`).
 - **Default ON**: `ENABLE_WEBSOCKETS_CLIENT`, `ENABLE_SOCKETS_CLIENT`, `ENABLE_MQTT_CLIENT` (`:46-48`).
 - `ENABLE_BENCHMARK` forces LTO (`:69-74`); `ENABLE_OFFICE` auto-enables `ENABLE_ZIP` (`:97-101`).
@@ -125,7 +125,7 @@ Graceful shutdown `stop()` (`server.cpp:11871-11910`): first drain ORM connectio
 
 ---
 
-## IV. Network Core: Multi-`io_context` + Strand Single Writer + C++20 Coroutines
+## IV. Network Core: Multi-`io_context` + Strand Single Writer + Coroutines
 
 ### 4.1 Four-Layer Concurrency Skeleton
 
@@ -294,6 +294,6 @@ Payment is provided in three layers (`ENABLE_WEBPAY` default OFF): bottom-layer 
 
 ## X. One-Sentence Conclusion
 
-Paozhu is a C++20 full-stack framework that **trades code generation for developer productivity, connection-level serialization for concurrency correctness, and a custom-built protocol stack for zero-dependency deployment**. Its architectural maturity has been validated in production projects. The key to understanding it is the main thread of "build-time generation → startup deterministic readiness → runtime strand single writer". For operations, the three areas most to watch are **generated-artifact consistency, ORM cache invalidation, and known HTTP/2 simplification boundaries**.
+Paozhu is a C++23 full-stack framework that **trades code generation for developer productivity, connection-level serialization for concurrency correctness, and a custom-built protocol stack for zero-dependency deployment**. Its architectural maturity has been validated in production projects. The key to understanding it is the main thread of "build-time generation → startup deterministic readiness → runtime strand single writer". For operations, the three areas most to watch are **generated-artifact consistency, ORM cache invalidation, and known HTTP/2 simplification boundaries**.
 
 Possible next deep dives (as needed): walk the HTTP/2 send pipeline frame by frame, analyze ORM cache integration points line by line, or trace the complete RBAC/payment module call path.

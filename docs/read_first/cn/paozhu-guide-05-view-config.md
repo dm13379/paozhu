@@ -50,7 +50,7 @@
 3. **两种产物形态**：
    - **编译进主程序**（默认）：`templatefiletoframe_hcpp()` 生成 `http::view::<命名空间>::<方法>()`（`templateparsefile.hpp:647,831`）；
    - **独立 `.so` 热加载**（`ENABLE_VIEWSO`）：`templatefiletocpp()` 生成带 `PZ_DLL_ALIAS(http::view, view)` 的导出函数（`templateparse.hpp:364,432`），运行时由 `loadviewso()` 按文件名执行 `stat` 检查，随后 `dlopen` 并缓存回调（`loadviewso.cpp:34-105`）；
-4. **编译参数**：取自 `conf/gcc.conf`（g++）与 `conf/viewbuild.conf`（`-shared -fPIC -DENABLE_VIEWSO -std=c++20 -lz -lssl -lcrypto -ldl`，`templateparse.hpp:456-572`）。
+4. **编译参数**：取自 `conf/gcc.conf`（g++）与 `conf/viewbuild.conf`（`-shared -fPIC -DENABLE_VIEWSO -std=c++23 -lz -lssl -lcrypto -ldl`，`templateparse.hpp:456-572`）。
 
 ### 2.4 静态资源服务
 

@@ -48,9 +48,22 @@ QQ群：668296235
 
 ### 2.运行环境
 
-- C++ standard request c++20
+- C++23，使用 CMake 时要求 3.21 或更高版本，使用 GCC 时要求 13 或更高版本
 - asio openssl zlib brotli
 - Supports Linux MacOS Windows
+
+<a id="cpp23"></a>
+#### 从 C++20 迁移
+
+先更新编译器和配套标准库。旧版发行版的默认工具链可能不够新，可在首次配置前用 `CXX` 指定编译器。安装下列依赖后，在仓库根目录解压 `asio.zip`，使用新的构建目录。以下命令在 Linux 上复现 Ubuntu CI 的检查。
+
+```sh
+cmake -S . -B build-cxx23 -DENABLE_TESTS=ON
+cmake --build build-cxx23 --parallel 2 --target paozhu paozhu_cli test_http2_headers_split test_http2_hpack_encoder
+ctest --test-dir build-cxx23 --output-on-failure --no-tests=error -R '^test_http2_(headers_split|hpack_encoder)$'
+```
+
+Xmake 用户可用 `xmake f -c` 重新配置。更新自定义编译参数以及 `conf/gcc.conf` 和 `conf/viewbuild.conf` 的本地副本，确保动态视图也使用 C++23。重新构建生成器、应用和动态模块，避免混用旧二进制文件。控制器头文件和路由表由构建生成。
 
 ### 3.环境配置
 
@@ -108,26 +121,12 @@ paozhu-main> xmake
 paozhu-main> .\build\windows\x64\release\paozhu.exe
 ```
 
-vcpkg安装
+安装 vcpkg 和 Ninja，设置 `VCPKG_ROOT` 指向已初始化的 vcpkg 目录。打开 x64 开发人员 PowerShell，在项目根目录执行以下命令。
 
-```
-Invoke-WebRequest -OutFile vcpkg2023.zip https://github.com/microsoft/vcpkg/archive/refs/tags/2023.12.12.zip
-            unzip vcpkg2023.zip
-            cd vcpkg-2023.12.12
-            bootstrap-vcpkg.bat
-            vcpkg integrate install
-            vcpkg integrate project
-            vcpkg install
-```
-
-安装 ninja https://github.com/ninja-build/ninja/releases
-
-编译项目 注意`CMAKE_TOOLCHAIN_FILE`指定vcpkg位置 
-
-```
-unzip asio.zip
-cmake . -B ${{github.workspace}} -DENABLE_WIN_VCPKG=ON -DENABLE_VCPKG=ON -DCMAKE_TOOLCHAIN_FILE=vcpkg-2023.12.12/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_BUILD_TYPE=Debug -G Ninja
-cmake --build . --config Debug
+```powershell
+Expand-Archive -Path asio.zip -DestinationPath . -Force
+cmake -S . -B build-cxx23 -G Ninja -DENABLE_VCPKG=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-cxx23
 ```
 
 

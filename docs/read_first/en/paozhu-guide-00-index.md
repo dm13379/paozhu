@@ -4,7 +4,7 @@
 > Audience: New users of paozhu, developers who need to extend or troubleshoot the framework
 > Goal: Understand the **directory structure** and **design intent** — not an API reference
 
-Paozhu is a C++20 monolithic full-stack web framework. This document set is organized by module. Each document answers three questions:
+Paozhu is a C++23 monolithic full-stack web framework. This document set is organized by module. Each document answers three questions:
 
 1. **What problem does this module solve** (design intent)
 2. **What parts does it consist of and how do they cooperate** (structure)

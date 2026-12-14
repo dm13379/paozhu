@@ -46,10 +46,23 @@ Featuring a fully home-grown HTTP/2, MySQL and PostgreSQL protocol stack, Paozhu
 
 ### 2. Runtime environment
 
-- **C++ standard:** C++20
+- C++23 with CMake 3.21+ for CMake builds and GCC 13+ when using GCC
 - **Dependencies:** Asio, OpenSSL, Zlib, Brotli
 - **Supported platforms:** Linux, macOS, Windows
 
+
+<a id="cpp23"></a>
+#### Migrating from C++20
+
+Upgrade the compiler and its standard library together. If your distribution ships an older compiler, set `CXX` before the first configure. Install the dependencies below, extract `asio.zip` in the repository root and use a fresh build directory. These Linux commands reproduce the Ubuntu CI checks.
+
+```sh
+cmake -S . -B build-cxx23 -DENABLE_TESTS=ON
+cmake --build build-cxx23 --parallel 2 --target paozhu paozhu_cli test_http2_headers_split test_http2_hpack_encoder
+ctest --test-dir build-cxx23 --output-on-failure --no-tests=error -R '^test_http2_(headers_split|hpack_encoder)$'
+```
+
+For Xmake, reconfigure with `xmake f -c`. Update custom compiler flags and local copies of `conf/gcc.conf` and `conf/viewbuild.conf` so dynamic views also use C++23. Rebuild generators, applications and dynamic modules together to avoid mixing binaries. The build regenerates controller headers and the route table.
 
 ### 3. Environment setup
 
@@ -95,26 +108,12 @@ paozhu-main> xmake
 paozhu-main> .\build\windows\x64\release\paozhu.exe
 ```
 
-- **vcpkg installation:**
+Install vcpkg and Ninja and set `VCPKG_ROOT` to the bootstrapped vcpkg directory. Run these commands in an x64 Developer PowerShell from the project root.
 
 ```powershell
-Invoke-WebRequest -OutFile vcpkg2023.zip https://github.com/microsoft/vcpkg/archive/refs/tags/2023.12.12.zip
-unzip vcpkg2023.zip
-cd vcpkg-2023.12.12
-bootstrap-vcpkg.bat
-vcpkg integrate install
-vcpkg integrate project
-vcpkg install
-```
-
-Install Ninja from https://github.com/ninja-build/ninja/releases, then build: set `CMAKE_TOOLCHAIN_FILE` to your vcpkg installation path.
-
-```bat
-unzip asio.zip
-cmake . -B ${{github.workspace}} -DENABLE_WIN_VCPKG=ON -DENABLE_VCPKG=ON ^
-    -DCMAKE_TOOLCHAIN_FILE=vcpkg-2023.12.12/scripts/buildsystems/vcpkg.cmake ^
-    -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_BUILD_TYPE=Debug -G Ninja
-cmake --build . --config Debug
+Expand-Archive -Path asio.zip -DestinationPath . -Force
+cmake -S . -B build-cxx23 -G Ninja -DENABLE_VCPKG=ON -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-cxx23
 ```
 
 
