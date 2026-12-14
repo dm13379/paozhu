@@ -31,7 +31,7 @@
 
 namespace fs = std::filesystem;
 /*
-g++ http_cli.cpp -std=c++20 -I../httpserver/include -I../../common \
+g++ http_cli.cpp -std=c++23 -I../httpserver/include -I../../common \
  ../httpserver/src/mysql_conn.cpp \
  ../httpserver/src/mysql_conn_pool.cpp \
  -lssl -lcrypto -ldl -I/usr/local/opt/openssl/include -L/usr/local/opt/openssl/lib -lz \

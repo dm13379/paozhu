@@ -13,7 +13,7 @@
 #include "templateparse.hpp"
 #include "controllerparse.hpp"
 namespace fs = std::filesystem;
-// g++ testcontrollerparse.cpp -std=c++20 -Iinclude
+// g++ testcontrollerparse.cpp -std=c++23 -Iinclude
 
 int controlcli()
 {

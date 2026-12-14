@@ -416,7 +416,7 @@ class viewtemplate
         headtxt.append(savefilename);
         headtxt.append(" -o ");
         headtxt.append(sofilename);
-        headtxt.append("  -shared -fPIC -DENABLE_VIEWSO -std=c++20 -Ivendor/httpserver/include vendor/httpserver/src/request.cpp vendor/httpserver/src/loadviewso.cpp  vendor/httpserver/src/unicode.cpp vendor/httpserver/src/urlcode.cpp vendor/httpserver/src/http_so_common_api.cpp vendor/httpserver/src/cookie.cpp vendor/httpserver/src/gzip.cpp vendor/httpserver/src/mime.cpp  vendor/httpserver/src/datetime.cpp  -lz -lssl -lcrypto -ldl -I/usr/local/opt/openssl/include -L/usr/local/opt/openssl/lib -Imodels -Iorm\n");
+        headtxt.append("  -shared -fPIC -DENABLE_VIEWSO -std=c++23 -Ivendor/httpserver/include vendor/httpserver/src/request.cpp vendor/httpserver/src/loadviewso.cpp  vendor/httpserver/src/unicode.cpp vendor/httpserver/src/urlcode.cpp vendor/httpserver/src/http_so_common_api.cpp vendor/httpserver/src/cookie.cpp vendor/httpserver/src/gzip.cpp vendor/httpserver/src/mime.cpp  vendor/httpserver/src/datetime.cpp  -lz -lssl -lcrypto -ldl -I/usr/local/opt/openssl/include -L/usr/local/opt/openssl/lib -Imodels -Iorm\n");
         filecontent.append(headtxt);
         headtxt            = R"(
   namespace http {
@@ -566,7 +566,7 @@ class viewtemplate
         }
         else
         {
-            compiler.append("  -shared -fPIC -DENABLE_VIEWSO -std=c++20 -Ivendor/httpserver/include vendor/httpserver/src/request.cpp vendor/httpserver/src/loadviewso.cpp  vendor/httpserver/src/unicode.cpp vendor/httpserver/src/urlcode.cpp vendor/httpserver/src/http_so_common_api.cpp vendor/httpserver/src/cookie.cpp vendor/httpserver/src/gzip.cpp vendor/httpserver/src/mime.cpp  vendor/httpserver/src/datetime.cpp  -lz -lssl -lcrypto -ldl -I/usr/local/opt/openssl/include -L/usr/local/opt/openssl/lib -Imodels -Iorm");
+            compiler.append("  -shared -fPIC -DENABLE_VIEWSO -std=c++23 -Ivendor/httpserver/include vendor/httpserver/src/request.cpp vendor/httpserver/src/loadviewso.cpp  vendor/httpserver/src/unicode.cpp vendor/httpserver/src/urlcode.cpp vendor/httpserver/src/http_so_common_api.cpp vendor/httpserver/src/cookie.cpp vendor/httpserver/src/gzip.cpp vendor/httpserver/src/mime.cpp  vendor/httpserver/src/datetime.cpp  -lz -lssl -lcrypto -ldl -I/usr/local/opt/openssl/include -L/usr/local/opt/openssl/lib -Imodels -Iorm");
         }
 
         int ir = system(compiler.c_str());
