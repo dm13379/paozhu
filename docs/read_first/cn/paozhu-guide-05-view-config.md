@@ -67,7 +67,7 @@
 
 统一采用 INI 风格：`[section]` + `key=value`，`;`/`#` 为注释，支持引号与逗号分隔列表。服务器配置由 `vendor/httpserver/src/serverconfig.cpp` 的 `load_server_config_files()` 组合读取。
 
-在 `conf/server.conf` 的 `[default]` 中设置全局参数和 `mainhost`。将各域名段（如 `[www.hggq.com]`）放在同目录的 `vhost.conf`，部署时一起复制，修改后重启。旧版单文件配置仍然可用，迁移时请移动整个域名段，避免两个文件重复定义。
+在 `conf/server.conf` 的 `[default]` 中设置全局参数和 `mainhost`。将各域名段（如 `[www.hggq.com]`）放在同目录的 `vhost.conf`，部署时一起复制，修改后重启。旧版单文件配置仍然可用，迁移时请移动整个域名段，避免两个文件重复定义。自定义这两个文件时请使用 LF 换行，CRLF 中的回车符可能被读入域名。
 
 加载路径：`serverconfig::init_path()` → `loadserverglobalconfig()` → `load_server_config_files()`，在启动时调用。`argv[1]` 可传配置文件或目录；未传时按以下探测链查找：`cwd/conf/server.conf` → `/usr/local/etc/paozhu/server.conf` → `/etc/paozhu/conf/server.conf`。
 

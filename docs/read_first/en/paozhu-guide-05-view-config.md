@@ -69,7 +69,7 @@ Unified INI style: `[section]` + `key=value`, `;`/`#` for comments, supports quo
 
 Load path: `serverconfig::init_path()` → `loadserverglobalconfig()` → `load_server_config_files()` at startup. `argv[1]` can pass a config file or directory; if omitted, discovery chain is: `cwd/conf/server.conf` → `/usr/local/etc/paozhu/server.conf` → `/etc/paozhu/conf/server.conf`.
 
-The server looks for `vhost.conf` beside the selected main file. For example, selecting `/srv/shop/conf/server.conf` loads `/srv/shop/conf/vhost.conf`. A missing or empty site file leaves the main configuration intact. Legacy single-file configurations still work. Startup fails if the site file cannot be read, contains `[default]`, or defines a domain also present in the main file. Move each entire domain section when migrating.
+The server looks for `vhost.conf` beside the selected main file. For example, selecting `/srv/shop/conf/server.conf` loads `/srv/shop/conf/vhost.conf`. A missing or empty site file leaves the main configuration intact. Legacy single-file configurations still work. Startup fails if the site file cannot be read, contains `[default]`, or defines a domain also present in the main file. Move each entire domain section when migrating. Use LF line endings for both files. With CRLF, a carriage return can become part of the hostname.
 
 Inheritance remains field-specific. For example, omitting `cors_domain` inherits the default allowlist, an empty `cors_domain =` denies cross-origin access, and `cors_credentials = 0` explicitly disables cross-origin credentials.
 
