@@ -597,7 +597,7 @@ if [ "$BENCHMARK_MODE" -eq 1 ]; then
     # conf: server.conf (port 8888), orm.conf (tfb-database)
     # Keep the project's sites out of the benchmark, including single-file overlays.
     if [ -f conf/vhost.conf ] || [ -L conf/vhost.conf ]; then
-        backup="$(mktemp conf/vhost.conf.XXXXXX)"
+        backup="$(mktemp "$SCRIPT_DIR/vhost.conf.bak.XXXXXX")"
         mv conf/vhost.conf "$backup"
         echo "  Saved previous virtual hosts in $backup"
     fi
