@@ -1,6 +1,6 @@
 // pzpng.h
 // png 解码/编码库（支持 RGBA、RGB、灰度、灰度+Alpha、索引色）
-// 编译需链接 zlib：g++ -std=c++20 pzpng.cpp main.cpp -lz
+// 编译需链接 zlib：g++ -std=c++23 pzpng.cpp main.cpp -lz
 
 #pragma once
 
