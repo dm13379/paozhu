@@ -1,4 +1,5 @@
 #include <sstream>
+#include <utility>
 #include <fstream>
 #include <filesystem>
 #include <iomanip>
@@ -75,7 +76,7 @@ static std::string alipay_slurp(const std::string &path)
     if (!f) return "";
     std::ostringstream ss;
     ss << f.rdbuf();
-    return ss.str();
+    return std::move(ss).str();
 }
 
 // 密钥文件正文缓存：配置进内存的只有路径串，这里按路径把正文留住，一个进程只读一次盘。

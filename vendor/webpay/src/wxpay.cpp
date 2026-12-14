@@ -1,4 +1,5 @@
 #include <sstream>
+#include <utility>
 #include <iomanip>
 #include <algorithm>
 #include <random>
@@ -131,7 +132,7 @@ static std::string wx_slurp(const std::string &path)
     if (!f) return "";
     std::ostringstream ss;
     ss << f.rdbuf();
-    return ss.str();
+    return std::move(ss).str();
 }
 
 // true = 命中缓存，text 是正文；false = 未命中，调用方自己去读盘

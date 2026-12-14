@@ -6,6 +6,7 @@
 #include "svg_chart.h"
 #include <cmath>
 #include <sstream>
+#include <utility>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -54,7 +55,7 @@ std::string SvgChart::svgHeader() const
         << "width=\"" << width_ << "\" height=\"" << height_ << "\" "
         << "viewBox=\"0 0 " << width_ << " " << height_ << "\">\n";
     oss << "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgFooter() const
@@ -71,7 +72,7 @@ std::string SvgChart::svgRect(double x, double y, double w, double h, const std:
     if (rx > 0)
         oss << " rx=\"" << rx << "\"";
     oss << "/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgCircle(double cx, double cy, double r, const std::string &fill) const
@@ -79,7 +80,7 @@ std::string SvgChart::svgCircle(double cx, double cy, double r, const std::strin
     std::ostringstream oss;
     oss << "<circle cx=\"" << cx << "\" cy=\"" << cy
         << "\" r=\"" << r << "\" fill=\"" << fill << "\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgLine(double x1, double y1, double x2, double y2, const std::string &stroke, double width) const
@@ -88,7 +89,7 @@ std::string SvgChart::svgLine(double x1, double y1, double x2, double y2, const 
     oss << "<line x1=\"" << x1 << "\" y1=\"" << y1
         << "\" x2=\"" << x2 << "\" y2=\"" << y2
         << "\" stroke=\"" << stroke << "\" stroke-width=\"" << width << "\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgPolyline(const std::vector<SvgPoint> &pts,
@@ -108,7 +109,7 @@ std::string SvgChart::svgPolyline(const std::vector<SvgPoint> &pts,
         << "\" stroke=\"" << stroke
         << "\" stroke-width=\"" << width
         << "\" stroke-linejoin=\"round\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgPath(const std::string &d,
@@ -122,7 +123,7 @@ std::string SvgChart::svgPath(const std::string &d,
         << "\" stroke=\"" << stroke
         << "\" stroke-width=\"" << width
         << "\" stroke-linejoin=\"round\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgText(double x, double y, const std::string &text, const std::string &anchor, const std::string &fill, int fontSize) const
@@ -136,7 +137,7 @@ std::string SvgChart::svgText(double x, double y, const std::string &text, const
         << "\" font-size=\"" << fontSize
         << "\" font-family=\"" << fontFamily_ << "\">"
         << escaped << "</text>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::svgTitleText(const std::string &text) const
@@ -151,7 +152,7 @@ std::string SvgChart::svgTitleText(const std::string &text) const
         << " font-weight=\"bold\""
         << " font-family=\"" << fontFamily_ << "\">"
         << escaped << "</text>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::escapeXml(const std::string &text)
@@ -210,14 +211,14 @@ std::string SvgChart::drawAxes(const std::vector<std::string> &xLabels,
         }
     }
 
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgChart::fmt(double val, int precision)
 {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(precision) << val;
-    return oss.str();
+    return std::move(oss).str();
 }
 
 int SvgChart::tickPrecision(double span, int ticks)
@@ -281,7 +282,7 @@ std::string SvgLineChart::render()
     if (series_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算数据范围
@@ -375,7 +376,7 @@ std::string SvgLineChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -437,7 +438,7 @@ std::string SvgSmoothLineChart::buildSmoothPath(
         {
             d << "L" << points[i].x << "," << points[i].y;
         }
-        return d.str();
+        return std::move(d).str();
     }
 
     // 上一个控制点（当前段切出方向）
@@ -533,7 +534,7 @@ std::string SvgSmoothLineChart::buildSmoothPath(
         cpy0 = nextCpy0;
     }
 
-    return d.str();
+    return std::move(d).str();
 }
 
 std::string SvgSmoothLineChart::render()
@@ -549,7 +550,7 @@ std::string SvgSmoothLineChart::render()
     if (series_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算数据范围
@@ -638,7 +639,7 @@ std::string SvgSmoothLineChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -700,7 +701,7 @@ std::string SvgBarChart::render()
     if (series_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算数据范围
@@ -850,7 +851,7 @@ std::string SvgBarChart::render()
     oss << "</g>\n";
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -894,7 +895,7 @@ std::string SvgScatterChart::render()
     if (series_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算数据范围
@@ -975,7 +976,7 @@ std::string SvgScatterChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -1067,7 +1068,7 @@ std::string SvgPieChart::buildSectorPath(double cx, double cy, double r, double 
         d << "Z";
     }
 
-    return d.str();
+    return std::move(d).str();
 }
 
 SvgPoint SvgPieChart::labelPosition(double cx, double cy, double r, double startAngle, double endAngle) const
@@ -1092,7 +1093,7 @@ std::string SvgPieChart::render()
     if (data_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算圆心和半径
@@ -1114,7 +1115,7 @@ std::string SvgPieChart::render()
     if (sum <= 0)
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 起始角度（ECharts 默认从 -90° 开始，即 12 点钟方向）
@@ -1143,7 +1144,7 @@ std::string SvgPieChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -1242,7 +1243,7 @@ std::string SvgRadarChart::render()
     if (series_.empty() || indicators_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     auto layout = computeLayout();
@@ -1387,7 +1388,7 @@ std::string SvgRadarChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -1598,7 +1599,7 @@ std::string SvgGaugeChart::arcPath(double cx, double cy, double r, double r0, do
           << x4 << "," << y4 << " ";
         d << "Z";
     }
-    return d.str();
+    return std::move(d).str();
 }
 
 std::string SvgGaugeChart::drawPointer(double cx, double cy, double r, double angleDeg, double pointerLen) const
@@ -1622,7 +1623,7 @@ std::string SvgGaugeChart::drawPointer(double cx, double cy, double r, double an
     oss << (cx - std::cos(baseAngle) * pointerWidth) << ","
         << (cy - std::sin(baseAngle) * pointerWidth) << " ";
     oss << "\" fill=\"#464646\" stroke=\"none\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgGaugeChart::drawAnchor(double cx, double cy) const
@@ -1633,7 +1634,7 @@ std::string SvgGaugeChart::drawAnchor(double cx, double cy) const
     oss << "<circle cx=\"" << cx << "\" cy=\"" << cy
         << "\" r=\"" << (anchorSize / 2.0)
         << "\" fill=\"none\" stroke=\"#5470c6\" stroke-width=\"2\"/>\n";
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgGaugeChart::drawTicks(double cx, double cy, double r, double startAngle, double endAngle) const
@@ -1776,7 +1777,7 @@ std::string SvgGaugeChart::drawTicks(double cx, double cy, double r, double star
         }
     }
 
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgGaugeChart::drawTitleAndDetail(double cx, double cy, double r) const
@@ -1799,7 +1800,7 @@ std::string SvgGaugeChart::drawTitleAndDetail(double cx, double cy, double r) co
         << " font-family=\"" << fontFamily_ << "\">"
         << fmt(value_, 1) << "</text>\n";
 
-    return oss.str();
+    return std::move(oss).str();
 }
 
 std::string SvgGaugeChart::render()
@@ -1897,7 +1898,7 @@ std::string SvgGaugeChart::render()
     oss << drawTitleAndDetail(cx, cy, gaugeR);
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -2165,7 +2166,7 @@ std::string SvgFunnelChart::render()
     if (data_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 漏斗图使用居中布局
@@ -2184,7 +2185,7 @@ std::string SvgFunnelChart::render()
     if (layout.points.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 绘制每个漏斗段
@@ -2225,7 +2226,7 @@ std::string SvgFunnelChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -2288,7 +2289,7 @@ std::string SvgHorizontalBarChart::render()
     if (series_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算数据范围
@@ -2432,7 +2433,7 @@ std::string SvgHorizontalBarChart::render()
     oss << "</g>\n";
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -2481,7 +2482,7 @@ std::string SvgDensityChart::render()
     if (series_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // ============================================================
@@ -2690,7 +2691,7 @@ std::string SvgDensityChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -2732,7 +2733,7 @@ std::string SvgNegativeBarChart::render()
     if (data_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 计算数据范围
@@ -2838,7 +2839,7 @@ std::string SvgNegativeBarChart::render()
     oss << "</g>\n";
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -2923,7 +2924,7 @@ std::string SvgCandlestickChart::render()
     if (data_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     size_t n = data_.size();
@@ -3095,7 +3096,7 @@ std::string SvgCandlestickChart::render()
     oss << "</g>\n";
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -3334,7 +3335,7 @@ std::string SvgJohariWindowChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -3711,7 +3712,7 @@ std::string SvgGridChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -3766,7 +3767,7 @@ std::string SvgRegressionChart::render()
     if (data_.size() < 2)
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 运行回归
@@ -3937,7 +3938,7 @@ std::string SvgRegressionChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -4073,7 +4074,7 @@ std::string SvgHeatmapChart::render()
     if (data_.empty())
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     int xMax = 0, yMax = 0;
@@ -4217,7 +4218,7 @@ std::string SvgHeatmapChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 
 // ============================================================
@@ -4277,7 +4278,7 @@ std::string SvgClusteringChart::render()
     if (data_.size() < 2)
     {
         oss << svgFooter();
-        return oss.str();
+        return std::move(oss).str();
     }
 
     // 运行聚类（外部传入标签时直接使用，质心取各簇均值）
@@ -4446,6 +4447,6 @@ std::string SvgClusteringChart::render()
     }
 
     oss << svgFooter();
-    return oss.str();
+    return std::move(oss).str();
 }
 }// namespace pz

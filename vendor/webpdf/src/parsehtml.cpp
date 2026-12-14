@@ -1,6 +1,7 @@
 #include "parsehtml.h"
 #include "parsesvg.h"
 #include <sstream>
+#include <utility>
 #include <fstream>
 #include <iomanip>
 #include <algorithm>
@@ -12,7 +13,7 @@ namespace pz {
 static std::string fmt(double v, int decimals = 2) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(decimals) << v;
-    return oss.str();
+    return std::move(oss).str();
 }
 
 static std::string decode_html_entities(const std::string& s) {
@@ -449,7 +450,7 @@ void HTMLRenderer::flush_line_buffer(bool new_line_after, bool dry_run) {
                     if (svg_file.is_open()) {
                         std::stringstream ss;
                         ss << svg_file.rdbuf();
-                        std::string svg_content = ss.str();
+                        std::string svg_content = std::move(ss).str();
                         auto svg_nodes = parse_html(svg_content);
                         for (auto& n : svg_nodes) {
                             if (n->type == HTMLNodeType::ELEMENT && n->tag == "svg") {
@@ -538,7 +539,7 @@ void HTMLRenderer::render_pagefull_image(const std::string& src) {
         if (svg_file.is_open()) {
             std::stringstream ss;
             ss << svg_file.rdbuf();
-            std::string svg_content = ss.str();
+            std::string svg_content = std::move(ss).str();
             auto svg_nodes = parse_html(svg_content);
             for (auto& n : svg_nodes) {
                 if (n->type == HTMLNodeType::ELEMENT && n->tag == "svg") {
@@ -2883,7 +2884,7 @@ void HTMLRenderer::render_nodes(const std::vector<std::shared_ptr<HTMLNode>>& no
                         if (svg_file.is_open()) {
                             std::stringstream ss;
                             ss << svg_file.rdbuf();
-                            std::string svg_content = ss.str();
+                            std::string svg_content = std::move(ss).str();
                             auto svg_nodes = parse_html(svg_content);
                             for (auto& n : svg_nodes) {
                                 if (n->type == HTMLNodeType::ELEMENT && n->tag == "svg") {
@@ -2997,7 +2998,7 @@ void HTMLRenderer::render_nodes(const std::vector<std::shared_ptr<HTMLNode>>& no
                             if (svg_file.is_open()) {
                                 std::stringstream ss;
                                 ss << svg_file.rdbuf();
-                                std::string svg_content = ss.str();
+                                std::string svg_content = std::move(ss).str();
                                 auto svg_nodes = parse_html(svg_content);
                                 for (auto& n : svg_nodes) {
                                     if (n->type == HTMLNodeType::ELEMENT && n->tag == "svg") {
@@ -3518,7 +3519,7 @@ void HTMLRenderer::render_nodes(const std::vector<std::shared_ptr<HTMLNode>>& no
                                     if (svg_file.is_open()) {
                                         std::stringstream ss;
                                         ss << svg_file.rdbuf();
-                                        std::string svg_content = ss.str();
+                                        std::string svg_content = std::move(ss).str();
                                         auto svg_nodes = parse_html(svg_content);
                                         for (auto& n : svg_nodes) {
                                             if (n->type == HTMLNodeType::ELEMENT && n->tag == "svg") {

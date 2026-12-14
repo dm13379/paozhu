@@ -3,6 +3,7 @@
  */
 
 #include "svg_stats.h"
+#include <utility>
 
 // ============================================================
 // KernelDensity Implementation
@@ -575,7 +576,7 @@ LinearRegression::Result LinearRegression::olsLinear(
         oss << " + " << roundTo(intercept, 2);
     else
         oss << " - " << roundTo(-intercept, 2);
-    result.expression = oss.str();
+    result.expression = std::move(oss).str();
 
     return result;
 }
@@ -613,7 +614,7 @@ LinearRegression::Result LinearRegression::olsLinearThroughOrigin(
 
     std::ostringstream oss;
     oss << "y = " << roundTo(gradient, 2) << "x";
-    result.expression = oss.str();
+    result.expression = std::move(oss).str();
 
     return result;
 }
@@ -666,7 +667,7 @@ LinearRegression::Result LinearRegression::olsExponential(
 
     std::ostringstream oss;
     oss << "y = " << roundTo(a, 2) << "e^(" << roundTo(b, 2) << "x)";
-    result.expression = oss.str();
+    result.expression = std::move(oss).str();
 
     return result;
 }
@@ -721,7 +722,7 @@ LinearRegression::Result LinearRegression::olsLogarithmic(
         oss << " + " << roundTo(b, 2) << "ln(x)";
     else
         oss << " - " << roundTo(-b, 2) << "ln(x)";
-    result.expression = oss.str();
+    result.expression = std::move(oss).str();
 
     return result;
 }
@@ -805,7 +806,7 @@ LinearRegression::Result LinearRegression::olsPolynomial(
         else if (i == 1)
             oss << "x";
     }
-    result.expression = oss.str();
+    result.expression = std::move(oss).str();
 
     return result;
 }
@@ -986,7 +987,7 @@ LinearRegression::Result LinearRegression::olsMultivariate(
         }
         oss << roundTo(bj, 2) << "·x" << (j + 1);
     }
-    result.expression = oss.str();
+    result.expression = std::move(oss).str();
 
     return result;
 }

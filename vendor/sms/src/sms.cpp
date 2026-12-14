@@ -1,5 +1,6 @@
 #include <string.h>
 #include <sstream>
+#include <utility>
 #include <cstdio>
 #include <string_view>
 #include <algorithm>
@@ -164,7 +165,7 @@ std::string tencent_sendsms::get_parameter_json()
 
     _stream << "]}";
 
-    return _stream.str();
+    return std::move(_stream).str();
 }
 
 bool tencent_sendsms::send()
@@ -418,7 +419,7 @@ bool send_sms::tencent_send(send_sms_info_t &ssinfo)
     }
 
     _stream << "]}";
-    std::string payload = _stream.str();
+    std::string payload = std::move(_stream).str();
 
     std::string hashedRequestPayload;
     SHA256((const unsigned char *)&payload[0], payload.size(), sSHA256);
