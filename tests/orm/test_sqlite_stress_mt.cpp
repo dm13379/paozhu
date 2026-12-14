@@ -21,7 +21,7 @@
 #include <map>
 #include <mutex>
 #include <asio.hpp>
-#include "orm_conn_pool.h"
+#include "sqlite_fixture.h"
 #include "sqlite_conn.h"
 #include "request.h"
 
@@ -192,16 +192,15 @@ int main(int argc, char **argv) {
     for (int t : thread_counts) std::printf(" %d", t);
     std::printf("\n\n");
 
-    auto ioc = std::make_shared<asio::io_context>();
-    orm::init_orm_conn_pool(ioc, "conf/orm.conf");
-    auto pool = orm::get_orm_conn_pool_obj()["lite"];
+    sqlite_fixture fixture;
+    fixture.init();
+    auto pool = orm::get_orm_conn_pool_obj().at("lite");
 
     // DDL + 开启 WAL 模式 (允许多读者)
     {
         auto c = pool->get_sqlite_edit_conn();
         c->exec_dml("PRAGMA journal_mode=WAL");
         c->exec_dml("PRAGMA busy_timeout=5000");
-        c->exec_dml("DROP TABLE IF EXISTS _stress_sqlite");
         c->exec_dml("CREATE TABLE _stress_sqlite (id INTEGER PRIMARY KEY AUTOINCREMENT, val1 INT UNIQUE, val2 TEXT)");
         pool->back_sqlite_edit_conn(std::move(c));
     }

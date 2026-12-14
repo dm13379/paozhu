@@ -15,7 +15,7 @@
 #include <map>
 #include <mutex>
 #include <asio.hpp>
-#include "orm_conn_pool.h"
+#include "sqlite_fixture.h"
 #include "sqlite_conn.h"
 #include "request.h"
 
@@ -133,14 +133,13 @@ int main(int argc, char **argv) {
     int iters = (argc > 1) ? std::atoi(argv[1]) : 5000;
     std::printf("=== SQLite Stress Test (sync only) — %d iterations per bench ===\n\n", iters);
 
-    auto ioc = std::make_shared<asio::io_context>();
-    orm::init_orm_conn_pool(ioc, "conf/orm.conf");
-    auto pool = orm::get_orm_conn_pool_obj()["lite"];
+    sqlite_fixture fixture;
+    fixture.init();
+    auto pool = orm::get_orm_conn_pool_obj().at("lite");
 
     // DDL
     {
         auto c = pool->get_sqlite_edit_conn();
-        c->exec_dml("DROP TABLE IF EXISTS _stress_sqlite");
         c->exec_dml("CREATE TABLE _stress_sqlite (id INTEGER PRIMARY KEY AUTOINCREMENT, val1 INT, val2 TEXT)");
         pool->back_sqlite_edit_conn(std::move(c));
     }
