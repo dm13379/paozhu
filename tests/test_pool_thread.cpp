@@ -24,6 +24,7 @@
 #include <chrono>
 #include <functional>
 #include <iostream>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -263,6 +264,32 @@ asio::awaitable<void> case_concurrent(const unsigned idx,
     co_return;
 }
 
+void case_stopped_pool()
+{
+    std::latch started(1), resume(1);
+    std::atomic<bool> completed{false}, queued_ran{false};
+    {
+        http::ThreadPool pool(1);
+        if (!pool.add_sync_task([&]
+                                {
+                                    started.count_down();
+                                    resume.wait();
+                                    completed = true;
+                                }))
+            throw std::runtime_error("initial pool submission failed");
+        started.wait();
+        const bool queued = pool.add_conn_task("queued", [&] { queued_ran = true; });
+        pool.stop();
+        resume.count_down();
+        CHECK_TRUE(queued, "connection task accepted before stop");
+        CHECK_TRUE(!pool.addthread(1), "stopped pool cannot start a replacement worker");
+        CHECK_TRUE(!pool.add_sync_task([&] { queued_ran = true; }), "stopped pool rejects synchronous work");
+        CHECK_TRUE(!pool.add_conn_task("late", [&] { queued_ran = true; }), "stopped pool rejects connection work");
+        CHECK_TRUE(!pool.addclient(std::make_shared<http::httppeer>()), "stopped pool rejects timer work");
+    }
+    CHECK_TRUE(completed && !queued_ran, "shutdown joins active work and discards queued work");
+}
+
 }// namespace
 
 int main()
@@ -277,6 +304,7 @@ int main()
             return 2;
         }
 
+        case_stopped_pool();
         run_on_strand(case_single_step);
         run_on_strand(case_two_step_chain);
         run_on_strand(case_exception_propagation);

@@ -51,9 +51,7 @@ client_context::~client_context()
     ioc->stop();
     // 这里是静态对象退出期，可能没走过 httpserver::stop()：先把收摊标志置上，
     // 否则下面 join 的是一个还在等活的线程，进程会挂死在 exit() 里
-    isstop = true;
-    condition.notify_all();
-    timeout_condition.notify_all();
+    stop();
     for (unsigned int i = 0; i < httptask_th.size(); i++)
     {
         if (httptask_th[i].joinable())
@@ -73,27 +71,42 @@ client_context::~client_context()
 }
 void client_context::add_http_task(std::shared_ptr<client> temp_task)
 {
-    clienttasks.emplace(temp_task);
+    {
+        std::lock_guard lock(queue_mutex);
+        clienttasks.emplace(std::move(temp_task));
+    }
     condition.notify_one();
 }
 void client_context::add_fastcgi_task(std::shared_ptr<fastcgi> temp_task)
 {
-    cgitasks.emplace(temp_task);
+    {
+        std::lock_guard lock(queue_mutex);
+        cgitasks.emplace(std::move(temp_task));
+    }
     condition.notify_one();
 }
 void client_context::add_websocket_task(std::shared_ptr<websocket_client> temp_task)
 {
-    websocket_clienttasks.emplace(temp_task);
+    {
+        std::lock_guard lock(queue_mutex);
+        websocket_clienttasks.emplace(std::move(temp_task));
+    }
     condition.notify_one();
 }
 void client_context::add_socket_task(std::shared_ptr<socket_client> temp_task)
 {
-    socket_clienttasks.emplace(temp_task);
+    {
+        std::lock_guard lock(queue_mutex);
+        socket_clienttasks.emplace(std::move(temp_task));
+    }
     condition.notify_one();
 }
 void client_context::add_mqtt_task(std::shared_ptr<mqtt_client> temp_task)
 {
-    mqtt_clienttasks.emplace(temp_task);
+    {
+        std::lock_guard lock(queue_mutex);
+        mqtt_clienttasks.emplace(std::move(temp_task));
+    }
     condition.notify_one();
 }
 namespace
@@ -244,12 +257,8 @@ void client_context::time_out_loop()
                     [this]
                     { return this->isstop || !this->timeout_lists.empty() || !this->rpc_timeout_lists.empty() || !this->socket_timeout_lists.empty() || !this->websocket_timeout_lists.empty() || !this->mqtt_timeout_lists.empty() || !this->smtp_timeout_lists.empty() || !this->async_smtp_timeout_lists.empty(); });
             }
-        }
-        // 被 isstop 叫醒就收摊：下面那一拍含 sleep_until，最长要等 4 秒，
-        // 而 ~client_context join 的就是本线程，退出期没必要再跑一拍
-        if (this->isstop)
-        {
-            break;
+            if (isstop)
+                break;
         }
 
         auto time_in_seconds = time_point_cast<seconds>(system_clock::now());
@@ -275,14 +284,14 @@ void client_context::time_out_loop()
             scan_timeout_list<async_send_email, false, true>(async_smtp_timeout_lists, timeout_mutex, nowtimeid, fps);
         }
 
-        std::this_thread::sleep_until(m_EndFrame);
+        {
+            std::unique_lock lock(timeout_mutex);
+            if (timeout_condition.wait_until(lock, m_EndFrame, [this] { return isstop; }))
+                break;
+        }
         m_BeginFrame = m_EndFrame;
         m_EndFrame   = m_BeginFrame + invFpsLimit;
         fps++;
-        if (isstop)
-        {
-            break;
-        }
     }
 }
 void client_context::run()
@@ -349,13 +358,9 @@ void client_context::taskloop()
                 lock.unlock();
                 mqtt_client_task(std::move(task));
             }
-            else
+            else if (isstop)
             {
-                lock.unlock();
-                if (this->isstop)
-                {
-                    break;
-                }
+                break;
             }
         }
         catch (const std::exception &e)
@@ -453,7 +458,10 @@ asio::io_context &client_context::get_ctx()
 
 void client_context::stop()
 {
-    isstop = true;
+    {
+        std::scoped_lock lock(queue_mutex, timeout_mutex);
+        isstop = true;
+    }
     condition.notify_all();
     timeout_condition.notify_all();
     // ioc->stop();

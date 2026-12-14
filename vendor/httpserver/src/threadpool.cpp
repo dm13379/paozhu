@@ -4,6 +4,7 @@
 #include <ctime>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <thread>
 #include <cstdlib>
 #include <fstream>
@@ -60,10 +61,6 @@ std::string ThreadPool::printthreads(bool is_onlineout)
 {
     std::string temp_thread, temp_str;
     std::ostringstream oss;
-    if (isclose_add)
-    {
-        return temp_str;
-    }
     std::unique_lock<std::mutex> lock(this->queue_mutex);
     for (auto iter = thread_arrays.begin(); iter != thread_arrays.end(); iter++)
     {
@@ -87,7 +84,17 @@ std::string ThreadPool::printthreads(bool is_onlineout)
     return temp_str;
 }
 
-unsigned int ThreadPool::getpoolthreadnum() { return thread_arrays.size(); }
+unsigned int ThreadPool::getpoolthreadnum()
+{
+    std::lock_guard lock(queue_mutex);
+    return thread_arrays.size();
+}
+
+std::string ThreadPool::take_error()
+{
+    std::lock_guard lock(queue_mutex);
+    return std::exchange(error_message, {});
+}
 
 void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
 {
@@ -96,9 +103,10 @@ void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
     unsigned int lane_b_sample = 0;
     try
     {
-        while (!this->isstop)
+        for (;;)
         {
             std::unique_lock<std::mutex> lock(this->queue_mutex);
+            mythread_info->busy = false;
             this->condition.wait(lock,
                                  [&, this]
                                  { return this->isstop || mythread_info->stop || !this->clienttasks.empty() || !this->conn_tasks.empty() || !this->sync_tasks.empty(); });
@@ -108,6 +116,7 @@ void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
                 break;
             }
 
+            mythread_info->busy = true;
             // — 优先级 1：sync_tasks（协程路径派来的 sync handler）—
             // HTTP 永远插队赢：lane A 有货时每 10 拍（n % 10 == 1，n 从 0 起数所以第一次检查
             // 落在第 2 拍）才检查一次 lane B；命中且 B 真有货才让路。
@@ -131,7 +140,6 @@ void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
 
                 mythread_info->begin = time((time_t *)NULL);
                 livethreadcount += 1;
-                mythread_info->busy = true;
 
                 // 业务闭包抛出来的异常在这里收口：静默 catch 会让"钩子挂了"查无实据。
                 try
@@ -148,7 +156,6 @@ void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
                 }
 
                 livethreadcount -= 1;
-                mythread_info->busy = false;
                 mythread_info->end  = time((time_t *)NULL);
                 continue;
             }
@@ -177,7 +184,6 @@ void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
 
             mythread_info->begin = time((time_t *)NULL);
             livethreadcount += 1;
-            mythread_info->busy = true;
 
             // 间隔任务的单飞旗在这里放，不在 timetasks_run() 里放：投递方（每秒拍）只看
             // "这个任务有没有人接手"，接手了就一定会走到这里，跟下面走哪一支、走没走完无关。
@@ -203,176 +209,156 @@ void ThreadPool::threadloop(std::shared_ptr<threadinfo_t> mythread_info)
             }
 
             livethreadcount -= 1;
-            mythread_info->busy = false;
             mythread_info->end  = time((time_t *)NULL);
         }
 
-        mythread_info->close = true;
     }
     catch (const std::exception &e)
     {
-        mythread_info->close = true;
+        std::lock_guard lock(queue_mutex);
         error_message.append(e.what());
     }
+    std::lock_guard lock(queue_mutex);
+    mythread_info->close = true;
 }
+
 bool ThreadPool::fixthread()
 {
-    unsigned int tempcount = 0;
-    for (auto iter = thread_arrays.begin(); iter != thread_arrays.end();)
+    decltype(thread_arrays) retired;
     {
-        if ((*iter)->close == false)
-        {
-            tempcount++;
-        }
-        iter++;
-    }
+        std::lock_guard lock(queue_mutex);
+        if (isstop)
+            return false;
 
-    if (tempcount <= ((mixthreads.load() + cpu_threads) / 2))
-    {
-        return false;
-    }
-    {
         for (auto iter = thread_arrays.begin(); iter != thread_arrays.end();)
         {
-            if ((*iter)->busy == false)
-            {
-                (*iter)->stop = true;
-                tempcount--;
-            }
-            if (tempcount <= mixthreads.load())
-            {
-                break;
-            }
-            iter++;
+            auto current = iter++;
+            if ((*current)->close)
+                retired.splice(retired.end(), thread_arrays, current);
         }
-    }
-    condition.notify_all();
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    std::unique_lock<std::mutex> lock(queue_mutex);
-    for (auto iter = thread_arrays.begin(); iter != thread_arrays.end();)
-    {
-        if ((*iter)->close)
+        const auto minimum = mixthreads.load();
+        if (thread_arrays.size() > (minimum + cpu_threads) / 2)
         {
-            if ((*iter)->thread.joinable())
+            for (auto iter = thread_arrays.begin(); iter != thread_arrays.end() && thread_arrays.size() > minimum;)
             {
-                (*iter)->thread.join();
-                thread_arrays.erase(iter++);
-                continue;
+                auto current = iter++;
+                if (!(*current)->busy)
+                {
+                    (*current)->stop = true;
+                    retired.splice(retired.end(), thread_arrays, current);
+                }
             }
         }
-        ++iter;
     }
-    lock.unlock();
+    if (retired.empty())
+        return false;
+    condition.notify_all();
+    // Workers must reacquire queue_mutex to observe their retirement.
+    for (auto &worker : retired)
+        worker->thread.join();
     return true;
 }
 
 bool ThreadPool::addthread(size_t threads)
 {
-    unsigned int index_num = thread_arrays.size();
-
-    if (index_num > cpu_threads)
-    {
+    std::lock_guard lock(queue_mutex);
+    if (isstop || thread_arrays.size() > cpu_threads)
         return false;
-    }
 
     for (size_t i = 0; i < threads; ++i)
     {
-        std::shared_ptr<threadinfo_t> tinfo = std::make_shared<threadinfo_t>();
-        tinfo->close                        = false;
-        tinfo->thread                       = std::thread(&ThreadPool::threadloop, this, tinfo);
-        tinfo->id                           = tinfo->thread.get_id();
-        std::unique_lock<std::mutex> lock(this->queue_mutex);
-        thread_arrays.emplace_back(tinfo);
-        lock.unlock();
+        auto &worker = thread_arrays.emplace_back(std::make_shared<threadinfo_t>());
+        try
+        {
+            worker->thread = std::thread(&ThreadPool::threadloop, this, worker);
+            worker->id = worker->thread.get_id();
+        }
+        catch (...)
+        {
+            thread_arrays.pop_back();
+            throw;
+        }
     }
-
     return true;
 }
 
-// the constructor just launches some amount of workers
-ThreadPool::ThreadPool(size_t threads) : isstop(false)
+ThreadPool::ThreadPool(size_t threads)
 {
-    isclose_add = true;
-    cpu_threads = available_cpu_count();
-    cpu_threads = cpu_threads + 2;
-    mixthreads.store(cpu_threads);
-    cpu_threads = cpu_threads * 2;
+    mixthreads.store(available_cpu_count() + 2);
+    cpu_threads = mixthreads.load() * 2;
     livethreadcount.store(0);
-
-    for (size_t i = 0; i < threads; ++i)
+    try
     {
-        std::shared_ptr<threadinfo_t> tinfo = std::make_shared<threadinfo_t>();
-        tinfo->close                        = false;
-        tinfo->thread                       = std::thread(&ThreadPool::threadloop, this, tinfo);
-        tinfo->id                           = tinfo->thread.get_id();
-
-        std::unique_lock<std::mutex> lock(this->queue_mutex);
-        thread_arrays.emplace_back(tinfo);
-        lock.unlock();
+        addthread(threads);
     }
-    isclose_add = false;
+    catch (...)
+    {
+        stop_and_join();
+        throw;
+    }
 }
 
-// the destructor joins all threads
-ThreadPool::~ThreadPool()
+void ThreadPool::stop()
 {
-    isstop = true;
-    condition.notify_all();
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    for (auto iter = thread_arrays.begin(); iter != thread_arrays.end();)
     {
-        if ((*iter)->thread.joinable())
-        {
-            (*iter)->thread.join();
-        }
-        iter++;
+        std::lock_guard lock(queue_mutex);
+        isstop = true;
     }
+    condition.notify_all();
 }
-//
+
+void ThreadPool::stop_and_join()
+{
+    stop();
+    for (auto &worker : thread_arrays)
+        worker->thread.join();
+}
+
+ThreadPool::~ThreadPool() { stop_and_join(); }
+
 bool ThreadPool::addclient(std::shared_ptr<httppeer> peer)
 {
-    if (isclose_add)
     {
-        return false;
+        std::lock_guard lock(queue_mutex);
+        if (isstop)
+            return false;
+        clienttasks.emplace(std::move(peer));
     }
-    if (!isstop)
-    {
-        std::unique_lock<std::mutex> lock(queue_mutex);
-        clienttasks.emplace(peer);
-        condition.notify_one();
-        return true;
-    }
-    return false;
+    condition.notify_one();
+    return true;
 }
+
 bool ThreadPool::add_conn_task(const char *tag, std::function<void()> fn)
 {
-    // 同一把 isclose_add 闸、同一个 condition；不复用 lane A 的 test_force_reject_sync
+    // 同一把入队锁、同一个 condition；不复用 lane A 的 test_force_reject_sync
     // （那是 HTTP 503 通路专用钩子），lane B 用自己的那把。
-    if (isclose_add || isstop)
+    std::unique_lock lock(queue_mutex);
+    if (isstop)
     {
+        lock.unlock();
         conn_task_dropped += 1;
         DEBUG_LOG("conn task dropped, pool closing tag:%s", tag == nullptr ? "" : tag);
         return false;
     }
     if (test_force_reject_conn.exchange(false))
     {
+        lock.unlock();
         conn_task_dropped += 1;
         DEBUG_LOG("conn task rejected by test hook tag:%s", tag == nullptr ? "" : tag);
         return false;
     }
-    {
-        std::unique_lock<std::mutex> lock(queue_mutex);
-        conn_tasks.emplace(conn_task_t{tag, std::move(fn)});
-    }
+    conn_tasks.emplace(conn_task_t{tag, std::move(fn)});
+    lock.unlock();
     condition.notify_one();
     return true;
 }
 
 bool ThreadPool::add_sync_task(std::function<void()> fn)
 {
-    if (isclose_add || isstop)
+    std::unique_lock lock(queue_mutex);
+    if (isstop)
     {
+        lock.unlock();
         sync_task_dropped += 1;
         DEBUG_LOG("sync task dropped, pool closing");
         return false;
@@ -380,14 +366,13 @@ bool ThreadPool::add_sync_task(std::function<void()> fn)
     // 测试钩子：exchange 原子地读旧值 + 复位；旧值为 true 时本次拒绝
     if (test_force_reject_sync.exchange(false))
     {
+        lock.unlock();
         sync_task_dropped += 1;
         DEBUG_LOG("sync task rejected by test hook");
         return false;
     }
-    {
-        std::unique_lock<std::mutex> lock(queue_mutex);
-        sync_tasks.emplace(std::move(fn));
-    }
+    sync_tasks.emplace(std::move(fn));
+    lock.unlock();
     condition.notify_one();
     return true;
 }
@@ -414,6 +399,7 @@ std::string ThreadPool::http_clientrun(std::shared_ptr<httppeer> peer, std::shar
 
         if (static_server_var.show_visitinfo == true)
         {
+            std::lock_guard lock(queue_mutex);
             unsigned int offsetnum = 0;
             if (peer->url.size() > 0)
             {
@@ -525,7 +511,6 @@ void ThreadPool::run_conn_task(conn_task_t &&task, std::shared_ptr<threadinfo_t>
 
     mythread_info->begin = time((time_t *)NULL);
     livethreadcount += 1;
-    mythread_info->busy = true;
 
     try
     {
@@ -533,6 +518,7 @@ void ThreadPool::run_conn_task(conn_task_t &&task, std::shared_ptr<threadinfo_t>
         if (static_server_var.show_visitinfo == true)
         {
             // 连接类任务没有 URL，线程诊断里的 URL 靠静态 tag 填，否则它永远是空的
+            std::lock_guard lock(queue_mutex);
             unsigned int offsetnum = strlen(tagtext);
             if (offsetnum > 63)
             {
@@ -557,7 +543,6 @@ void ThreadPool::run_conn_task(conn_task_t &&task, std::shared_ptr<threadinfo_t>
     }
 
     livethreadcount -= 1;
-    mythread_info->busy = false;
     mythread_info->end  = time((time_t *)NULL);
 }
 void ThreadPool::timetasks_run(std::shared_ptr<httppeer> peer, std::shared_ptr<threadinfo_t> mythread_info)
@@ -579,6 +564,7 @@ void ThreadPool::timetasks_run(std::shared_ptr<httppeer> peer, std::shared_ptr<t
 
         if (static_server_var.show_visitinfo == true)
         {
+            std::lock_guard lock(queue_mutex);
             unsigned int offsetnum = 0;
             if (peer->url.size() > 0)
             {

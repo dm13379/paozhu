@@ -94,13 +94,10 @@ class ThreadPool
     unsigned int getpoolthreadnum();
     std::string printthreads(bool);
     unsigned int getlivenum() { return livethreadcount.load(); };
-    unsigned int gettasknum() { return clienttasks.size(); };
+    unsigned int gettasknum() { std::lock_guard lock(queue_mutex); return clienttasks.size(); }
     unsigned int getmixthreads() { return mixthreads.load(); };
-    void stop()
-    {
-        isstop = true;
-        condition.notify_all();
-    }
+    void stop();
+    std::string take_error();
 
     // 测试钩子：下次 add_sync_task 被一次性拒绝。路由框架用它来触发 503 通路，
     // exchange 自动复位，不遗留状态影响后续请求。
@@ -120,8 +117,8 @@ class ThreadPool
     std::string error_message;
 
   private:
-    bool isstop;
-    bool isclose_add = true;
+    // Stop, enqueue, retirement and diagnostic snapshots share the queue lock.
+    bool isstop = false;
     // 测试钩子：被 exchange(true) 消费后自动复位
     std::atomic<bool> test_force_reject_sync{false};
     std::atomic<bool> test_force_reject_conn{false};
@@ -139,6 +136,7 @@ class ThreadPool
     std::atomic<unsigned int> livethreadcount;
 
     std::list<std::shared_ptr<threadinfo_t>> thread_arrays;
+    void stop_and_join();
 };
 
 }// namespace http
