@@ -21,15 +21,15 @@ std::atomic<unsigned long long> &reply_parser_t::resp3_reject()
 
 bool reply_parser_t::read_line(const unsigned char *data, std::size_t length, std::size_t &offset, std::string &line)
 {
-    line.clear();
+    const auto start = offset;
     while (offset + 1 < length)
     {
         if (data[offset] == '\r' && data[offset + 1] == '\n')
         {
+            line.assign(reinterpret_cast<const char *>(data + start), offset - start);
             offset += 2;
             return true;
         }
-        line.push_back(static_cast<char>(data[offset]));
         offset++;
     }
     // 没找到完整行：offset 停在截断处，调用方按 need_more 回滚
