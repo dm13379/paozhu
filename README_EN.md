@@ -54,6 +54,8 @@ Featuring a fully home-grown HTTP/2, MySQL and PostgreSQL protocol stack, Paozhu
 <a id="cpp23"></a>
 #### Migrating from C++20
 
+**Recompile all clients.** The layout of `ws_parser` has changed. Cross-version ABI compatibility is not guaranteed. Rebuild and deploy libraries, plugins and applications together. See the [migration and experiment index (Chinese)](docs/cpp23-migration.md).
+
 Upgrade the compiler and its standard library together. If your distribution ships an older compiler, set `CXX` before the first configure. Install the dependencies below, extract `asio.zip` in the repository root and use a fresh build directory. These Linux commands reproduce the Ubuntu CI checks.
 
 ```sh
