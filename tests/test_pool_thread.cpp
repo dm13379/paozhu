@@ -86,7 +86,7 @@ asio::awaitable<void> case_single_step()
     auto r = co_await http::co_pool_run_step(fn, peer, asio::use_awaitable);
 
     CHECK_TRUE(!r.eptr && !r.rejected, "step accepted and no exception");
-    CHECK_TRUE(r.ret == "ok", "business return value propagated");
+    CHECK_TRUE(r.ret == "@ok", "business return value propagated");
     CHECK_TRUE(fn_tid != std::thread::id{}, "fn actually executed");
     CHECK_TRUE(fn_tid != strand_tid, "fn ran OFF the strand thread (on a pool worker)");
     CHECK_TRUE(std::this_thread::get_id() == strand_tid, "coroutine resumed back ON the strand thread");
@@ -126,7 +126,8 @@ asio::awaitable<void> case_two_step_chain()
     mid_tid = std::this_thread::get_id();
     auto r2 = co_await http::co_pool_run_step(reg, peer, asio::use_awaitable);
 
-    CHECK_TRUE(!r1.eptr && r1.ret == "ok" && !r2.eptr && r2.ret == "main", "both steps returned values");
+    CHECK_TRUE(!r1.eptr && !r1.rejected && r1.ret == "@ok" &&
+               !r2.eptr && !r2.rejected && r2.ret == "main", "both steps returned values");
     CHECK_TRUE(fn1_order == 1 && fn2_order == 2, "steps executed strictly in order pre then reg");
     CHECK_TRUE(fn1_tid != strand_tid && fn2_tid != strand_tid, "both fns ran on pool threads");
     CHECK_TRUE(mid_tid == strand_tid, "resume between steps stayed on strand");
