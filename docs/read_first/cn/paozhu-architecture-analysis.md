@@ -85,7 +85,7 @@ CMake 顶层选项（`CMakeLists.txt:26-70, 813-814`）：
 
 | Target | 定义位置 | 说明 |
 |---|---|---|
-| `paozhu_pre` | `CMakeLists.txt:501-505` | 代码生成器，源文件为 `vendor/httpcli/autopickmethod.cpp` + `md5.cpp` |
+| `paozhu_pre` | `vendor/httpcli/autopickmethod.cpp` | 生成控制器头和路由注册表，仅写入缺失或字节内容有变化的文件 |
 | `paozhu_codegen` | `CMakeLists.txt:523-528` | `add_custom_target(... ALL)`，执行 `paozhu_pre <项目根>`；`add_dependencies(paozhu paozhu_codegen)`（`:531`） |
 | `paozhu_cli` | `CMakeLists.txt:291-306` | 维护工具：视图编译、ORM 生成、JSON 反射、DB 迁移/导出（`vendor/httpcli/http_cli.cpp:45-70`） |
 | `paozhu` | `CMakeLists.txt:364-367` | 主服务器，源码 = common + viewsrc + framework + orm + reflect + models + controller + startup main |

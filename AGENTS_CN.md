@@ -1969,12 +1969,11 @@ make -j$(nproc)
 不用。一个控制器就是一个文件：`controller/src/<name>.cpp` 加上 `//@urlpath` 注释。构建时的代码
 生成步骤（`paozhu_codegen`，执行 `bin/paozhu_pre`）会按这些注解写出对应的
 `controller/include/<name>.h`，并把 `reg_raw()` 注册写进 `common/autocontrolmethod.hpp`，所以
-这两个文件手写了也没用 —— 下一次构建就覆盖。在自己的 `.cpp` 里 include 那个生成头是可选的。两点要记：
+请在控制器源文件中修改注解和签名。在自己的 `.cpp` 里 include 生成头是可选的。
 **没有 `//@urlpath` 注解的函数不会进生成头**，多个控制器共用的辅助函数要放 `common/` 或 `libs/`
-（见 §4.1）；代码生成的缓存看的是注解文本、函数返回类型、路由掩码和 title（见 §4.8）以及生成头自身的
-mtime（`cache/method_notes.data`），所以把控制器在 `std::string` 和
-`asio::awaitable<std::string>` 之间来回改，只需重新构建即可 —— 别为了让签名对上而去手改生成头，
-改它只会让下一次构建把它重新覆盖掉。
+（见 §4.1）。改动函数签名、路由掩码或标题（见 §4.8）后重新构建即可。
+`paozhu_pre` 逐字节比较渲染结果与已有文件，仅写入缺失或内容有变化的文件。
+生成文件写入失败时，`paozhu_pre` 和 `paozhu_cli` 均以非零状态退出。
 
 ---
 

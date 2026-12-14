@@ -85,7 +85,7 @@ CMake top-level options (`CMakeLists.txt:26-70, 813-814`):
 
 | Target | Definition | Description |
 |---|---|---|
-| `paozhu_pre` | `CMakeLists.txt:501-505` | Code generator; sources: `vendor/httpcli/autopickmethod.cpp` + `md5.cpp` |
+| `paozhu_pre` | `vendor/httpcli/autopickmethod.cpp` | Writes controller headers and route registrations when the rendered bytes change or an output is missing |
 | `paozhu_codegen` | `CMakeLists.txt:523-528` | `add_custom_target(... ALL)`, runs `paozhu_pre <project_root>`; `add_dependencies(paozhu paozhu_codegen)` (`:531`) |
 | `paozhu_cli` | `CMakeLists.txt:291-306` | Maintenance tool: view compilation, ORM generation, JSON reflection, DB migration/export (`vendor/httpcli/http_cli.cpp:45-70`) |
 | `paozhu` | `CMakeLists.txt:364-367` | Main server; sources = common + viewsrc + framework + orm + reflect + models + controller + startup main |

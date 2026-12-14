@@ -2073,12 +2073,11 @@ codegen step (`paozhu_codegen`, running `bin/paozhu_pre`) writes the matching
 `controller/include/<name>.h` and the `reg_raw()` registrations in
 `common/autocontrolmethod.hpp` from those annotations, so hand-writing either one is pointless —
 they are overwritten on the next build. Including the generated header in your `.cpp` is optional.
-Two things to remember: a function with no `//@urlpath` never reaches the generated header, so
-shared helpers go to `common/` or `libs/` (see §4.1); and the codegen cache keys on the annotation
-text, the function's return type, the route mask and title (see §4.8) and the generated header's own mtime
-(`cache/method_notes.data`), so switching a controller between `std::string` and
-`asio::awaitable<std::string>` needs nothing but a rebuild — never edit the generated header by
-hand to "fix" a signature, its mtime only makes the next build overwrite it.
+Functions without `//@urlpath` do not appear in generated headers. Put shared helpers in
+`common/` or `libs/` (see §4.1). After changing a signature, mask or title (§4.8), rebuild.
+`paozhu_pre` compares the rendered bytes with each existing file and writes only missing
+or changed outputs. Both `paozhu_pre` and `paozhu_cli` exit with a nonzero status if a
+generated file cannot be written.
 
 ---
 
