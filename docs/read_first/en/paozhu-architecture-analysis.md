@@ -208,7 +208,7 @@ TLS-side ALPN registered at `server.cpp:8760-8766`, decides "h2" vs "http/1.1" p
 
 Wire-protocol drivers for all three dialects (`MYSQL/POSTGRESQL/SQLITE`) are **fully custom-built** (e.g. `vendor/httpserver/src/mysql_conn.cpp`), no third-party client libraries. Every CRUD/query API has a sync and an `asio::awaitable` twin version — can directly `co_await` in handlers.
 
-Generated ORM integration examples: `controller/src/test_orm.cpp:9-27` (coroutine DSL + `co_await`), `controller/src/techempower.cpp:37-75` (`lock_conn()` connection reuse), `controller/src/testormcache.cpp:9-38` (`use_cache(60)` + `is_hit_cache`), `controller/src/test_sql_commit.cpp:11-75` (`db_conn` transaction), `controller/src/test_ormfk.cpp:13-107` (foreign key and JOIN).
+Generated ORM integration examples: `controller/src/test_orm.cpp:9-27` (coroutine DSL + `co_await`), `controller/src/techempower.cpp:37-75` (`orm::connection_scope` connection reuse), `controller/src/testormcache.cpp:9-38` (`use_cache(60)` + `is_hit_cache`), `controller/src/test_sql_commit.cpp:11-75` (`db_conn` transaction), `controller/src/test_ormfk.cpp:13-107` (foreign key and JOIN).
 
 ### 6.2 Critical Constraints on Transactions and Connection Pool
 

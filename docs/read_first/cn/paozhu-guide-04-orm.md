@@ -146,7 +146,7 @@ paozhu_cli orm <tag>
 | 场景 | 位置 | 要点 |
 |---|---|---|
 | 协程 + 逐字段 DSL | `controller/src/test_orm.cpp:9-27` | `co_await users.eqName("admin").async_exec_fetch_one()` |
-| 连接复用 | `controller/src/techempower.cpp:37-75` | `lock_conn()` 后循环 `async_fetch_append()` |
+| 连接复用 | `controller/src/techempower.cpp:37-75` | `orm::connection_scope` 作用域内循环 `async_fetch_append()` |
 | 读穿缓存 | `controller/src/testormcache.cpp:9-38` | `use_cache(60).fetch_one()` + `is_hit_cache` |
 | 原生 SQL + 事务 | `controller/src/test_sql_commit.cpp:11-75` | `db_conn("cms")` + `begin_commit()` + `iserror` 判断 |
 | 外键 / JOIN | `controller/src/test_ormfk.cpp:13-107` | 外键访问器 + `leftJoin/innerJoin + joinLimit` |
@@ -159,7 +159,7 @@ paozhu_cli orm <tag>
 1. 修改 schema 后要重跑 `paozhu_cli orm <tag>`；修改 ORM 模板后要对**所有** tag 重跑；
 2. 不要用 `where("a=1")` 单参数形式；
 3. `andsub()/orsub()/endsub()` 手工配对，不自动配平；
-4. 事务连接必须 `lock_conn(txn_conn)`，绝不要在事务中 `unlock_conn()` 后将连接还池；
+4. 用 `orm::connection_scope connection(model, txn_conn);` 借用事务连接，提交或回滚前结束借用。
 5. SQLite 只能使用一条连接，事务要极短；
 6. 多实例部署下 ORM 缓存会产生脏读，只能靠 TTL 容忍，或在写后手动 `remove_cache()`；
 7. 先取数据再调用 `oneXXX/manyXXX`，批量查询后在内存中分组，避免 N+1。

@@ -146,7 +146,7 @@ The generator parses single-column foreign keys from schema DDL, and generates `
 | Scenario | Location | Key Points |
 |---|---|---|
 | Coroutine + per-field DSL | `controller/src/test_orm.cpp:9-27` | `co_await users.eqName("admin").async_exec_fetch_one()` |
-| Connection reuse | `controller/src/techempower.cpp:37-75` | `lock_conn()` then loop `async_fetch_append()` |
+| Connection reuse | `controller/src/techempower.cpp:37-75` | `orm::connection_scope` around a loop of `async_fetch_append()` |
 | Read-through cache | `controller/src/testormcache.cpp:9-38` | `use_cache(60).fetch_one()` + `is_hit_cache` |
 | Raw SQL + transaction | `controller/src/test_sql_commit.cpp:11-75` | `db_conn("cms")` + `begin_commit()` + `iserror` check |
 | Foreign key / JOIN | `controller/src/test_ormfk.cpp:13-107` | Foreign key accessor + `leftJoin/innerJoin + joinLimit` |
@@ -159,7 +159,7 @@ The generator parses single-column foreign keys from schema DDL, and generates `
 1. Re-run `paozhu_cli orm <tag>` after schema changes; re-run for **all** tags after ORM template changes;
 2. Don't use `where("a=1")` single-argument form;
 3. `andsub()/orsub()/endsub()` must be paired manually — no auto-balancing;
-4. Transaction connections must `lock_conn(txn_conn)`, never `unlock_conn()` then return the connection to pool during a transaction;
+4. Borrow with `orm::connection_scope connection(model, txn_conn);` and end the scope before committing or rolling back.
 5. SQLite can only use one connection — keep transactions extremely short;
 6. ORM cache produces stale reads under multi-instance deployment — rely on TTL tolerance or manually `remove_cache()` after writes;
 7. Fetch data first before calling `oneXXX/manyXXX`. Batch query then group in memory to avoid N+1.

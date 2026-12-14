@@ -208,7 +208,7 @@ TLS 侧 ALPN 注册于 `server.cpp:8760-8766`，按**每域名 `http2_enable`** 
 
 三种方言（`MYSQL/POSTGRESQL/SQLITE`）的 wire protocol 驱动**全部自研**（`vendor/httpserver/src/mysql_conn.cpp` 等），无第三方客户端库。每个 CRUD/查询 API 都有同步与 `asio::awaitable` 孪生版本，在 handler 里可直接 `co_await`。
 
-生成的 ORM 接入示例：`controller/src/test_orm.cpp:9-27`（协程 DSL + `co_await`）、`controller/src/techempower.cpp:37-75`（`lock_conn()` 复用连接）、`controller/src/testormcache.cpp:9-38`（`use_cache(60)` + `is_hit_cache`）、`controller/src/test_sql_commit.cpp:11-75`（`db_conn` 事务）、`controller/src/test_ormfk.cpp:13-107`（外键与 JOIN）。
+生成的 ORM 接入示例：`controller/src/test_orm.cpp:9-27`（协程 DSL + `co_await`）、`controller/src/techempower.cpp:37-75`（`orm::connection_scope` 复用连接）、`controller/src/testormcache.cpp:9-38`（`use_cache(60)` + `is_hit_cache`）、`controller/src/test_sql_commit.cpp:11-75`（`db_conn` 事务）、`controller/src/test_ormfk.cpp:13-107`（外键与 JOIN）。
 
 ### 6.2 事务与连接池的关键约束
 

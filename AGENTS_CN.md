@@ -468,7 +468,7 @@ std::string crud_delete(std::shared_ptr<httppeer> peer)
 - 返回类型: `asio::awaitable<std::string>`（替代 `std::string`）
 - 所有异步 ORM 操作使用 `co_await` 等待
 - 使用 `co_return ""` 替代 `return ""`
-- 批量操作使用 `lock_conn()` / `unlock_conn()` 复用单条连接（避免重复连接开销）
+- 在批量操作的局部作用域中声明 `orm::connection_scope connection(model);`，让模型在循环和协程挂起期间复用连接（见 §5.5）。
 
 **示例 1 - 基础协程控制器**（无数据库，纯文本响应）:
 
@@ -503,7 +503,7 @@ asio::awaitable<std::string> techempowerdb(std::shared_ptr<httppeer> peer)
 }
 ```
 
-**示例 3 - 协程 + 异步批量查询**（使用 `lock_conn`/`unlock_conn`）:
+**示例 3 - 协程 + 异步批量查询**（使用 `orm::connection_scope`）:
 
 ```cpp
 //@urlpath(null,queries)
@@ -518,15 +518,16 @@ asio::awaitable<std::string> techempowerqueries(std::shared_ptr<httppeer> peer)
 
     auto myworld = orm::World();
     myworld.record.reserve(get_num);
-    myworld.lock_conn();                 // 锁定连接以便循环内复用
-    for (unsigned int i = 0; i < get_num; i++)
     {
-        myworld.wheresql.clear();
-        unsigned int rd_num = rand_range(1, 10000);
-        myworld.where("id", rd_num);
-        co_await myworld.async_fetch_append();  // 异步追加查询结果
+        orm::connection_scope connection(myworld);
+        for (unsigned int i = 0; i < get_num; i++)
+        {
+            myworld.wheresql.clear();
+            unsigned int rd_num = rand_range(1, 10000);
+            myworld.where("id", rd_num);
+            co_await myworld.async_fetch_append();  // 异步追加查询结果
+        }
     }
-    myworld.unlock_conn();               // 释放连接
     peer->output = myworld.to_json();
     co_return "";
 }
@@ -547,21 +548,22 @@ asio::awaitable<std::string> techempowerupdates(std::shared_ptr<httppeer> peer)
     auto myworld = orm::World();
     myworld.record.clear();
     myworld.record.reserve(get_num);
-    myworld.lock_conn();
-    for (unsigned int i = 0; i < get_num; i++)
     {
-        myworld.wheresql.clear();
-        myworld.where("id", rand_range(1, 10000));
-        co_await myworld.async_fetch_append();
-        if (myworld.effect() > 0)
+        orm::connection_scope connection(myworld);
+        for (unsigned int i = 0; i < get_num; i++)
         {
-            unsigned int j = myworld.record.size() - 1;
-            myworld.data.randomnumber = rand_range(1, 10000);
-            myworld.record[j].randomnumber = myworld.data.randomnumber;
-            co_await myworld.async_update("randomnumber");  // 异步更新
+            myworld.wheresql.clear();
+            myworld.where("id", rand_range(1, 10000));
+            co_await myworld.async_fetch_append();
+            if (myworld.effect() > 0)
+            {
+                unsigned int j = myworld.record.size() - 1;
+                myworld.data.randomnumber = rand_range(1, 10000);
+                myworld.record[j].randomnumber = myworld.data.randomnumber;
+                co_await myworld.async_update("randomnumber");  // 异步更新
+            }
         }
     }
-    myworld.unlock_conn();
     peer->output = myworld.to_json();
     co_return "";
 }
@@ -949,32 +951,31 @@ model.whereNotIn("category_id", ids).fetch();
 // （执行内层查询，把 id 收进 vector 再传给上面的 whereIn），
 // 或者用 orm::db_conn 走原生 SQL（§5.7）。
 
-// 连续批量操作：锁定连接复用（事务内使用）
-model.lock_conn();
-model.where("id", 1).fetch_one();
-// ... 更多操作
-model.unlock_conn();
+{
+    orm::connection_scope connection(model);
+    model.where("id", 1).fetch_one();
+    model.where("id", 2).fetch_one();
+}
 
-// 在 orm::db_conn 的事务里，光调用无参 lock_conn() 不够：模型仍然
-// 从连接池里另借一条，它的写入落在另一个会话上、自己就提交了。
-// 把事务正在持有的那条连接交给 lock_conn()，模型改为借用它；
-// 随后的 unlock_conn() 只解绑——所有权在 db_conn，
-// 由它在 commit()/rollback() 时把连接还回池里。
 auto ulink = std::make_unique<orm::db_conn>("cms");
 if (ulink->begin_commit())
 {
     auto article = orm::cms::Article();
-    article.lock_conn(ulink->mysql_edit_conn);   // begin_commit() 持有的那条连接
-    article.data.title = "in transaction";
-    article.where("aid", 1).update("title");     // 现在真的在该事务内
-    article.unlock_conn();
-    ulink->commit();                             // 或者 rollback()
+    {
+        orm::connection_scope connection(article, ulink->mysql_edit_conn);
+        article.data.title = "in transaction";
+        article.where("aid", 1).update("title");
+    }
+    if (article.iserror || !article.error_msg.empty())
+        ulink->rollback();
+    else
+        ulink->commit();
 }
 ```
 
-连接成员名跟着方言走：`mysql_edit_conn`、`pg_edit_conn`、`sqlite_edit_conn`（都是
-`orm::db_conn` 的 public 成员）。挂错方言的类型是编译期错误，模型不可能接到别的数据库的事务上；
-传空指针是 no-op，所以只在 `begin_commit()` 返回 true 之后再挂接。
+仅对未绑定的模型创建作用域，先声明模型，后声明守卫。作用域内不要移动模型、重复绑定或手动调用 `unlock_conn()`。普通批次在正常离开作用域时归还连接，因异常展开栈时丢弃模型独占的连接。
+
+事务内必须传入 `begin_commit()` 成功后持有的非空连接。根据数据库选择 `mysql_edit_conn`、`pg_edit_conn` 或 `sqlite_edit_conn`。省略连接参数会让模型自行取连接，写入可能独立提交。借用事务连接的守卫只负责解绑。先结束借用，再由 `db_conn` 提交或回滚。
 
 ### 5.6 ORM 数据操作
 
@@ -1179,7 +1180,7 @@ co_await articles.async_edit_query(sql);                // 协程版
 **事务。** `orm::db_conn` 用 `begin_commit()` / `async_begin_commit()` 开启事务，用
 `commit()` / `rollback()`（`async_commit()` / `async_rollback()`）收尾；经该对象发出的每条语句
 都跑在事务持有的那条写连接上。模型对象是另一个持有者——要在这个事务里写，必须把同一条连接借过去，
-见 §5.5 的 `lock_conn(txn_conn)` 说明。事务开着的时候，驱动层拒绝对该连接自动重连：
+见 §5.5 的 `orm::connection_scope` 说明。事务开着的时候，驱动层拒绝对该连接自动重连：
 socket 断掉的那一刻旧事务已被服务端回滚，往一条全新的 autocommit 会话上重发，
 等于把调用方以为已经滚掉的提交回去，所以这类调用改为直接失败，连接同时被关闭、由连接池丢弃。
 这道门禁读的是语句文本，不是服务端会话状态，所以 `SET autocommit=0` 在它眼里不算事务：那之后 socket
@@ -1350,7 +1351,7 @@ PostgreSQL 在自增主键为 0 时会写入 `DEFAULT`，交给序列赋值；SQ
 
 - 事务是这条共享会话的属性，不是你这个 `orm::db_conn` 对象的属性。事务打开期间，其它调用方
   的语句也落在它里面：另一个请求的 `INSERT` 会自报 `affected = 1`，然后在持有者回滚时被一起
-  回滚掉。所以属于该事务的写必须走同一条句柄（`model.lock_conn(ulink->sqlite_edit_conn)`，
+  回滚掉。所以属于该事务的写必须走同一条句柄（`orm::connection_scope connection(model, ulink->sqlite_edit_conn);`，
   见 §5.5），事务开着的时候不许有别的流量碰这个标签 —— 另一个请求、另一个模型对象、定时任务
   都不行。lite 的事务要尽量短。
 - `commit()` / `rollback()` 不校验是谁开的事务：谁先调用就替所有人结束。事务要回到打开它的那个
@@ -1713,8 +1714,8 @@ client.val["list"].push(item);
 | `select(fields)` | 字段列表，允许表达式与别名 | `.select("id,title")` |
 | `group(col)` | `GROUP BY` | `.group("topicid")` |
 | `having(cond)` | `HAVING` | `.having("count(*) > 1")` |
-| `lock_conn()` / `unlock_conn()` | 批量操作复用同一个连接 | §5.5 |
-| `lock_conn(事务连接)` | 借用 `orm::db_conn` 事务正在持有的那条连接 | §5.5 |
+| `orm::connection_scope connection(model);` | 批量操作复用同一个连接 | §5.5 |
+| `orm::connection_scope connection(model, 事务连接);` | 借用 `orm::db_conn` 事务正在持有的那条连接 | §5.5 |
 
 **执行 —— 文本路径**（值被转义进语句）
 

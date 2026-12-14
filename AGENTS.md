@@ -470,7 +470,7 @@ Controllers can be written using coroutines for non‑blocking asynchronous I/O.
 - Return type: `asio::awaitable<std::string>` (instead of `std::string`)
 - Use `co_await` for all async ORM operations
 - Use `co_return ""` instead of `return ""`
-- Use `lock_conn()` / `unlock_conn()` to reuse a single connection in batch operations (avoid repeated connect/disconnect overhead)
+- Declare `orm::connection_scope connection(model);` around the batch to reuse a connection across loop iterations and coroutine suspensions (§5.5).
 
 **Example 1 – Basic coroutine controller** (no DB, plain response):
 
@@ -505,7 +505,7 @@ asio::awaitable<std::string> techempowerdb(std::shared_ptr<httppeer> peer)
 }
 ```
 
-**Example 3 – Coroutine with async batch queries** (using `lock_conn`/`unlock_conn`):
+**Example 3 – Coroutine with async batch queries** (using `orm::connection_scope`):
 
 ```cpp
 //@urlpath(null,queries)
@@ -520,15 +520,16 @@ asio::awaitable<std::string> techempowerqueries(std::shared_ptr<httppeer> peer)
 
     auto myworld = orm::World();
     myworld.record.reserve(get_num);
-    myworld.lock_conn();                 // Lock connection for reuse in loop
-    for (unsigned int i = 0; i < get_num; i++)
     {
-        myworld.wheresql.clear();
-        unsigned int rd_num = rand_range(1, 10000);
-        myworld.where("id", rd_num);
-        co_await myworld.async_fetch_append();  // Async append to record set
+        orm::connection_scope connection(myworld);
+        for (unsigned int i = 0; i < get_num; i++)
+        {
+            myworld.wheresql.clear();
+            unsigned int rd_num = rand_range(1, 10000);
+            myworld.where("id", rd_num);
+            co_await myworld.async_fetch_append();  // Async append to record set
+        }
     }
-    myworld.unlock_conn();               // Release connection
     peer->output = myworld.to_json();
     co_return "";
 }
@@ -549,21 +550,22 @@ asio::awaitable<std::string> techempowerupdates(std::shared_ptr<httppeer> peer)
     auto myworld = orm::World();
     myworld.record.clear();
     myworld.record.reserve(get_num);
-    myworld.lock_conn();
-    for (unsigned int i = 0; i < get_num; i++)
     {
-        myworld.wheresql.clear();
-        myworld.where("id", rand_range(1, 10000));
-        co_await myworld.async_fetch_append();
-        if (myworld.effect() > 0)
+        orm::connection_scope connection(myworld);
+        for (unsigned int i = 0; i < get_num; i++)
         {
-            unsigned int j = myworld.record.size() - 1;
-            myworld.data.randomnumber = rand_range(1, 10000);
-            myworld.record[j].randomnumber = myworld.data.randomnumber;
-            co_await myworld.async_update("randomnumber");  // Async update
+            myworld.wheresql.clear();
+            myworld.where("id", rand_range(1, 10000));
+            co_await myworld.async_fetch_append();
+            if (myworld.effect() > 0)
+            {
+                unsigned int j = myworld.record.size() - 1;
+                myworld.data.randomnumber = rand_range(1, 10000);
+                myworld.record[j].randomnumber = myworld.data.randomnumber;
+                co_await myworld.async_update("randomnumber");  // Async update
+            }
         }
     }
-    myworld.unlock_conn();
     peer->output = myworld.to_json();
     co_return "";
 }
@@ -985,33 +987,31 @@ model.whereNotIn("category_id", ids).fetch();
 // (run the inner query, collect its ids into a vector, pass it above) or a raw
 // statement through orm::db_conn (§5.7).
 
-// Batch operations: keep the same connection (within transactions)
-model.lock_conn();
-model.where("id", 1).fetch_one();
-// ... more operations
-model.unlock_conn();
+{
+    orm::connection_scope connection(model);
+    model.where("id", 1).fetch_one();
+    model.where("id", 2).fetch_one();
+}
 
-// Inside an orm::db_conn transaction the plain lock_conn() is not enough: the model still
-// borrows its own connection from the pool, so its writes go to another session and are
-// committed on their own. Pass the transaction connection to lock_conn() and the model
-// borrows that one instead; unlock_conn() then only unbinds — ownership stays with db_conn,
-// which returns the connection to the pool when it commits or rolls back.
 auto ulink = std::make_unique<orm::db_conn>("cms");
 if (ulink->begin_commit())
 {
     auto article = orm::cms::Article();
-    article.lock_conn(ulink->mysql_edit_conn);   // the connection begin_commit() is holding
-    article.data.title = "in transaction";
-    article.where("aid", 1).update("title");     // now really inside the transaction
-    article.unlock_conn();
-    ulink->commit();                             // or rollback()
+    {
+        orm::connection_scope connection(article, ulink->mysql_edit_conn);
+        article.data.title = "in transaction";
+        article.where("aid", 1).update("title");
+    }
+    if (article.iserror || !article.error_msg.empty())
+        ulink->rollback();
+    else
+        ulink->commit();
 }
 ```
 
-The connection member name follows the dialect: `mysql_edit_conn`, `pg_edit_conn`,
-`sqlite_edit_conn` (all public on `orm::db_conn`). Binding the wrong type is a compile error,
-so a model can never attach to another engine's transaction. Passing an empty pointer is a
-no-op, so only call this after `begin_commit()` returned true.
+Declare the guard after an unbound model. Keep the model in place and avoid rebinding it or calling `unlock_conn()` while the guard is alive. An ordinary batch returns its connection on normal scope exit. During exception unwinding the guard discards connections owned exclusively by the model.
+
+For a transaction, pass the nonempty connection held after a successful `begin_commit()`. Choose `mysql_edit_conn`, `pg_edit_conn` or `sqlite_edit_conn` for the dialect. Omitting this argument lets the model acquire a separate connection whose writes may commit independently. The guard only detaches a borrowed transaction connection. End the borrow before asking `db_conn` to commit or roll back.
 
 ### 5.6 ORM Data Manipulation
 
@@ -1229,7 +1229,7 @@ sets `error_msg = "warning empty where sql!"`). `commit_insert()` has no such gu
 closes it with `commit()` / `rollback()` (`async_commit()` / `async_rollback()`); every statement
 sent through that object runs on the write connection the transaction holds. A model object is a
 separate holder — to write inside that transaction it has to borrow the same connection, see the
-`lock_conn(txn_conn)` note in §5.5. While a transaction is open, the driver refuses to
+`orm::connection_scope` note in §5.5. While a transaction is open, the driver refuses to
 auto-reconnect that connection: the old session was already rolled back when the socket died, and
 resending onto a fresh autocommit session would commit work the caller believes it rolled back.
 The call fails instead, and the connection is closed so the pool drops it. That gate reads the
@@ -1412,7 +1412,7 @@ serializes the statements. That has three consequences you have to design around
   While it is open, every other caller's statement runs inside it too: an `INSERT` from
   another request reports `affected = 1` and is then rolled back when the holder rolls
   back. So writes that belong to the transaction must go through the same handle
-  (`model.lock_conn(ulink->sqlite_edit_conn)`, see §5.5), and nothing unrelated —
+  (`orm::connection_scope connection(model, ulink->sqlite_edit_conn);`, see §5.5), and nothing unrelated —
   another request, another model object, a scheduled task — may touch that tag while the
   transaction is open. Keep lite transactions short.
 - `commit()` / `rollback()` do not check who opened the transaction: the first caller to
@@ -1795,8 +1795,8 @@ already means `OR col = val`, and `>` / `>=` are spelled `whereOrBT` / `whereOrB
 | `select(fields)` | column list, expressions and aliases allowed | `.select("id,title")` |
 | `group(col)` | `GROUP BY` | `.group("topicid")` |
 | `having(cond)` | `HAVING` | `.having("count(*) > 1")` |
-| `lock_conn()` / `unlock_conn()` | reuse one connection across a batch | §5.5 |
-| `lock_conn(txn_conn)` | borrow the connection an `orm::db_conn` transaction is holding | §5.5 |
+| `orm::connection_scope connection(model);` | reuse one connection across a batch | §5.5 |
+| `orm::connection_scope connection(model, txn_conn);` | borrow the connection an `orm::db_conn` transaction is holding | §5.5 |
 
 **Execution — text path** (values escaped into the statement)
 
