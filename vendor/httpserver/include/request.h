@@ -71,8 +71,6 @@ struct obj_val
     void set_type(obj_type _type) { _val_type = _type; }
     void release_deep() noexcept;
 
-    friend std::string http::to_json_internal(const obj_val &val, unsigned int level);
-    friend std::string http::to_json_uncode_internal(const obj_val &val, unsigned int level);
     friend void from_json_internal(const std::string &json_str, obj_val &val, unsigned int &offset, unsigned int level);
 
   public:
