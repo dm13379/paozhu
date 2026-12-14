@@ -375,91 +375,91 @@ add_executable(paozhu
 )
 
 # ---- Compile definitions & common options ----
-target_compile_definitions(paozhu PRIVATE ASIO_STANDALONE)
+target_compile_definitions(paozhu_core PUBLIC ASIO_STANDALONE)
 if(ENABLE_BENCHMARK)
-  target_compile_definitions(paozhu PRIVATE BENCHMARK)
+  target_compile_definitions(paozhu_core PUBLIC BENCHMARK)
 endif()
 if(ENABLE_OFFICE)
-  target_compile_definitions(paozhu PRIVATE ENABLE_OFFICE)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_OFFICE)
 endif()
 
 if(ENABLE_IMAGE)
-  target_compile_definitions(paozhu PRIVATE ENABLE_IMAGE)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_IMAGE)
 endif()
 
 if(ENABLE_PDF)
-  target_compile_definitions(paozhu PRIVATE ENABLE_PDF)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_PDF)
 endif()
 
 if(ENABLE_SMS)
-  target_compile_definitions(paozhu PRIVATE ENABLE_SMS)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_SMS)
 endif()
 
 if(ENABLE_CHART)
-  target_compile_definitions(paozhu PRIVATE ENABLE_CHART)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_CHART)
 endif()
 
 if(ENABLE_WEBPAY)
-  target_compile_definitions(paozhu PRIVATE ENABLE_WEBPAY)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_WEBPAY)
 endif()
 
 if(ENABLE_ZIP)
-  target_compile_definitions(paozhu PRIVATE ENABLE_ZIP)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_ZIP)
 endif()
 
 if(ENABLE_FASTCGI)
-  target_compile_definitions(paozhu PRIVATE ENABLE_FASTCGI)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_FASTCGI)
 endif()
 
 if(ENABLE_REDIS)
-  target_compile_definitions(paozhu PRIVATE ENABLE_REDIS)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_REDIS)
 endif()
 
 if(ENABLE_REDIS_CLIENT)
-  target_compile_definitions(paozhu PRIVATE ENABLE_REDIS_CLIENT)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_REDIS_CLIENT)
 endif()
 
 if(ENABLE_WEBSOCKETS_CLIENT)
-  target_compile_definitions(paozhu PRIVATE ENABLE_WEBSOCKETS_CLIENT)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_WEBSOCKETS_CLIENT)
 endif()
 
 if(ENABLE_SOCKETS_CLIENT)
-  target_compile_definitions(paozhu PRIVATE ENABLE_SOCKETS_CLIENT)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_SOCKETS_CLIENT)
 endif()
 
 if(ENABLE_MQTT_CLIENT)
-  target_compile_definitions(paozhu PRIVATE ENABLE_MQTT_CLIENT)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_MQTT_CLIENT)
 endif()
 
 if(ENABLE_SQLITE)
-  target_compile_definitions(paozhu PUBLIC ENABLE_SQLITE)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_SQLITE)
   target_compile_definitions(paozhu_cli PUBLIC ENABLE_SQLITE)
 endif()
 
-target_link_libraries(paozhu PRIVATE project_warnings)
+target_link_libraries(paozhu_core PUBLIC project_warnings)
 target_link_libraries(paozhu_cli PRIVATE project_warnings)
 
 # Debug options
-target_compile_options(paozhu PRIVATE
+target_compile_options(paozhu_core PUBLIC
   $<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-g -fsanitize=address -fno-omit-frame-pointer>
   $<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:MSVC>>:/fsanitize=address>
 )
-target_link_options(paozhu PRIVATE
+target_link_options(paozhu_core INTERFACE
   $<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-fsanitize=address>
 )
 
-# Sanitizer builds: applied only to the paozhu target; paozhu_cli keeps its default build.
+# Sanitizer builds: applied to the framework and its consumers; paozhu_cli keeps its default build.
 # TSan uses -O1: -fsanitize=thread with -O2 inlines away stack frames, so reported stacks lose the call chain.
 if(ENABLE_TSAN)
-  target_compile_options(paozhu PRIVATE -g -O1 -fsanitize=thread -fno-omit-frame-pointer)
-  target_link_options(paozhu PRIVATE -fsanitize=thread)
+  target_compile_options(paozhu_core PUBLIC -g -O1 -fsanitize=thread -fno-omit-frame-pointer)
+  target_link_options(paozhu_core INTERFACE -fsanitize=thread)
 endif()
 if(ENABLE_UBSAN)
-  target_compile_options(paozhu PRIVATE -g -fsanitize=undefined -fno-omit-frame-pointer)
-  target_link_options(paozhu PRIVATE -fsanitize=undefined)
+  target_compile_options(paozhu_core PUBLIC -g -fsanitize=undefined -fno-omit-frame-pointer)
+  target_link_options(paozhu_core INTERFACE -fsanitize=undefined)
 endif()
 
-target_compile_definitions(paozhu PRIVATE
+target_compile_definitions(paozhu_core PUBLIC
   $<$<CONFIG:Debug>:DEBUG>
 )
 
@@ -514,7 +514,7 @@ add_executable(${PAOZHU_PRE} ${CMAKE_CURRENT_SOURCE_DIR}/vendor/httpcli/autopick
 
 
 # Non-recursive include directories from original script
-target_include_directories(paozhu PRIVATE
+target_include_directories(paozhu_core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewsrc/include"
   "${CMAKE_CURRENT_SOURCE_DIR}/viewsrc"
@@ -535,13 +535,13 @@ add_custom_target(paozhu_codegen ALL
     COMMENT "Running paozhu_pre to generate controller stubs..."
 )
 
-# ===== Make the main paozhu target wait until code generation finishes =====
-add_dependencies(paozhu paozhu_codegen)
+# ===== Make the framework objects wait until code generation finishes =====
+add_dependencies(paozhu_core paozhu_codegen)
 
 # ---- Platform specific settings ----
 if(WIN32)
-  target_compile_definitions(paozhu PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601)
-  target_link_libraries(paozhu PRIVATE ws2_32 psapi)
+  target_compile_definitions(paozhu_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0601)
+  target_link_libraries(paozhu_core PUBLIC ws2_32 psapi)
   target_link_libraries(paozhu_cli PRIVATE ws2_32)
 endif()
 
@@ -587,37 +587,37 @@ endif()
 
 if(ENABLE_VCPKG)
   # ---- Using vcpkg ----
-  target_compile_definitions(paozhu PRIVATE ENABLE_VCPKG)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_VCPKG)
 
   find_package(asio CONFIG REQUIRED)
-  target_link_libraries(paozhu PRIVATE asio::asio)
+  target_link_libraries(paozhu_core PUBLIC asio::asio)
   target_link_libraries(paozhu_cli PRIVATE asio::asio)
 
   find_package(OpenSSL REQUIRED)
-  target_link_libraries(paozhu PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+  target_link_libraries(paozhu_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
   target_link_libraries(paozhu_cli PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 
   find_package(ZLIB REQUIRED)
-  target_link_libraries(paozhu PRIVATE ZLIB::ZLIB)
+  target_link_libraries(paozhu_core PUBLIC ZLIB::ZLIB)
 
   find_package(unofficial-brotli CONFIG REQUIRED)
-  target_link_libraries(paozhu PRIVATE unofficial::brotli::brotlidec unofficial::brotli::brotlienc)
+  target_link_libraries(paozhu_core PUBLIC unofficial::brotli::brotlidec unofficial::brotli::brotlienc)
 
   if(ENABLE_GD)
     find_package(PkgConfig)
     pkg_check_modules(LIBGD REQUIRED IMPORTED_TARGET gdlib)
-    target_link_libraries(paozhu PRIVATE PkgConfig::LIBGD)
+    target_link_libraries(paozhu_core PUBLIC PkgConfig::LIBGD)
 
     find_path(QRENCODE_INCLUDE_DIR NAMES qrencode.h)
     find_library(QRENCODE_LIBRARY_RELEASE qrencode)
-    target_include_directories(paozhu PRIVATE ${QRENCODE_INCLUDE_DIR})
-    target_link_libraries(paozhu PRIVATE ${QRENCODE_LIBRARY_RELEASE})
+    target_include_directories(paozhu_core PUBLIC ${QRENCODE_INCLUDE_DIR})
+    target_link_libraries(paozhu_core PUBLIC ${QRENCODE_LIBRARY_RELEASE})
 
     find_package(PNG REQUIRED)
-    target_link_libraries(paozhu PRIVATE PNG::PNG)
+    target_link_libraries(paozhu_core PUBLIC PNG::PNG)
 
     find_package(Freetype REQUIRED)
-    target_link_libraries(paozhu PRIVATE Freetype::Freetype)
+    target_link_libraries(paozhu_core PUBLIC Freetype::Freetype)
 
     if(WIN32)
       # Copy qrencode.dll to bin
@@ -634,7 +634,7 @@ if(ENABLE_VCPKG)
 
   if(ENABLE_SQLITE)
     find_package(SQLite3 REQUIRED)
-    target_link_libraries(paozhu PRIVATE SQLite::SQLite3)
+    target_link_libraries(paozhu_core PUBLIC SQLite::SQLite3)
     target_link_libraries(paozhu_cli PRIVATE SQLite::SQLite3)
   endif()
 
@@ -674,23 +674,23 @@ else()
     message(FATAL_ERROR "Standalone Asio not found")
   endif()
   target_include_directories(asio INTERFACE ${ASIO_INCLUDE_DIR})
-  target_link_libraries(paozhu PRIVATE asio)
+  target_link_libraries(paozhu_core PUBLIC asio)
   target_link_libraries(paozhu_cli PRIVATE asio)
 
   # OpenSSL
   find_package(OpenSSL REQUIRED)
-  target_link_libraries(paozhu PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+  target_link_libraries(paozhu_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)
   target_link_libraries(paozhu_cli PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 
   # ZLIB
   find_package(ZLIB REQUIRED)
-  target_link_libraries(paozhu PRIVATE ZLIB::ZLIB)
+  target_link_libraries(paozhu_core PUBLIC ZLIB::ZLIB)
 
   # Module loading (.so/.dylib/.dll) uses pz_dll (dlopen/LoadLibrary).
 
   # GD, qrencode, PNG, Freetype
   if(ENABLE_GD)
-    target_compile_definitions(paozhu PRIVATE ENABLE_GD)
+    target_compile_definitions(paozhu_core PUBLIC ENABLE_GD)
 
     # ---- GD (library + header) ----
     find_library(GD_LIBRARY gd
@@ -707,8 +707,8 @@ else()
     if(NOT GD_INCLUDE_DIR)
       message(FATAL_ERROR "GD header not found")
     endif()
-    target_link_libraries(paozhu PRIVATE ${GD_LIBRARY})
-    target_include_directories(paozhu PRIVATE ${GD_INCLUDE_DIR})
+    target_link_libraries(paozhu_core PUBLIC ${GD_LIBRARY})
+    target_include_directories(paozhu_core PUBLIC ${GD_INCLUDE_DIR})
     message(STATUS "Found GD: ${GD_LIBRARY} (include: ${GD_INCLUDE_DIR})")
 
     # ---- qrencode (library + header) ----
@@ -726,16 +726,16 @@ else()
     if(NOT QRENCODE_INCLUDE_DIR)
       message(FATAL_ERROR "qrencode header not found")
     endif()
-    target_link_libraries(paozhu PRIVATE ${QRENCODE_LIBRARY})
-    target_include_directories(paozhu PRIVATE ${QRENCODE_INCLUDE_DIR})
+    target_link_libraries(paozhu_core PUBLIC ${QRENCODE_LIBRARY})
+    target_include_directories(paozhu_core PUBLIC ${QRENCODE_INCLUDE_DIR})
     message(STATUS "Found qrencode: ${QRENCODE_LIBRARY} (include: ${QRENCODE_INCLUDE_DIR})")
 
     # ---- PNG and Freetype via CMake modules ----
     find_package(PNG REQUIRED)
-    target_link_libraries(paozhu PRIVATE PNG::PNG)
+    target_link_libraries(paozhu_core PUBLIC PNG::PNG)
 
     find_package(Freetype REQUIRED)
-    target_link_libraries(paozhu PRIVATE Freetype::Freetype)
+    target_link_libraries(paozhu_core PUBLIC Freetype::Freetype)
   endif()
 
   
@@ -754,11 +754,11 @@ else()
   endif()
   message(STATUS "Found Brotli encoder: ${BROTLI_ENC}")
   message(STATUS "Found Brotli decoder: ${BROTLI_DEC}")
-  target_link_libraries(paozhu PRIVATE ${BROTLI_ENC} ${BROTLI_DEC})
+  target_link_libraries(paozhu_core PUBLIC ${BROTLI_ENC} ${BROTLI_DEC})
   if(APPLE)
     foreach(prefix /usr/local/opt /opt/homebrew/opt)
       if(IS_DIRECTORY "${prefix}/brotli/include")
-        target_include_directories(paozhu PRIVATE "${prefix}/brotli/include")
+        target_include_directories(paozhu_core PUBLIC "${prefix}/brotli/include")
       endif()
     endforeach()
   endif()
@@ -779,10 +779,10 @@ else()
     else()
       message(STATUS "Found SQLite3: ${SQLITE3_LIBRARY} (system default include)")
     endif()
-    target_link_libraries(paozhu PRIVATE ${SQLITE3_LIBRARY})
+    target_link_libraries(paozhu_core PUBLIC ${SQLITE3_LIBRARY})
     target_link_libraries(paozhu_cli PRIVATE ${SQLITE3_LIBRARY})
     if(SQLITE3_INCLUDE_DIR)
-      target_include_directories(paozhu PRIVATE ${SQLITE3_INCLUDE_DIR})
+      target_include_directories(paozhu_core PUBLIC ${SQLITE3_INCLUDE_DIR})
       target_include_directories(paozhu_cli PRIVATE ${SQLITE3_INCLUDE_DIR})
     endif()
   endif()
@@ -790,14 +790,14 @@ endif()
 
 # ---- Module .so loading (dlopen/LoadLibrary) ----
 if(ENABLE_VIEWSO)
-  target_compile_definitions(paozhu PRIVATE ENABLE_VIEWSO)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_VIEWSO)
 endif()
 if(ENABLE_MODELSO)
-  target_compile_definitions(paozhu PRIVATE ENABLE_MODELSO)
+  target_compile_definitions(paozhu_core PUBLIC ENABLE_MODELSO)
 endif()
 
 if(ENABLE_VIEWSO OR ENABLE_MODELSO)
-  target_link_libraries(paozhu PRIVATE ${CMAKE_DL_LIBS})
+  target_link_libraries(paozhu_core PUBLIC ${CMAKE_DL_LIBS})
   # 模块 .so 自带框架源码副本，唯一带不进去的 http::get_server_app() 由宿主解析，故宿主需导出符号
   set_target_properties(paozhu PROPERTIES ENABLE_EXPORTS ON)
 endif()
@@ -805,9 +805,9 @@ endif()
 # ---- Final common libraries ----
 if(UNIX)
   find_package(Threads REQUIRED)
-  target_link_libraries(paozhu PRIVATE Threads::Threads)
+  target_link_libraries(paozhu_core PUBLIC Threads::Threads)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_libraries(paozhu PRIVATE m dl)
+    target_link_libraries(paozhu_core PUBLIC m dl)
   endif()
   target_link_libraries(paozhu_cli PRIVATE Threads::Threads)
 endif()

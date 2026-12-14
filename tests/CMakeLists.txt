@@ -6,9 +6,6 @@
 # 特殊依赖按文件名识别：文件名含 sqlite 的需要 -DENABLE_SQLITE=ON。
 # Convention: every tests/*.cpp and tests/orm/*.cpp becomes an executable of the same name;
 # no edit needed for new files. Special deps are keyed by filename: "sqlite" needs -DENABLE_SQLITE=ON.
-# 名字含 pool_thread 的是例外：它需要整个框架的链接面与宏集，暂时不生成目标（理由见下面循环里那段）。
-# "pool_thread" is the exception: it needs the whole framework to link and to be compiled with, so no
-# target is generated for it yet — see the note inside the loop below.
 # tests/orm/ 的子目录（各轮探针自带构建脚本）不参与这里的自动发现。
 # Sub-directories under tests/orm/ (probes with their own build scripts) stay out of discovery.
 
@@ -95,23 +92,14 @@ foreach(test_src IN LISTS test_cpp_files)
     continue()
   endif()
 
-  # 线程切换用例要链接整个框架：它调 get_server_app()（定义在 server.cpp），而 server.cpp 又调
-  # 控制器/视图的注册入口，闭合面不是往目标里加两三个 .cpp 能补上的；而且它必须和框架用同一套
-  # ENABLE_* 宏编译——httpserver 与 ThreadPool 里有这些宏保护的成员，宏集不一致会读到错位的成员，
-  # 用例假红。测试目标只带 ORM 连接层，所以先不进自动发现；等框架源码收成一份共享对象库再挂回来。
-  # The pool-thread test links get_server_app() (server.cpp), which in turn pulls the controller and
-  # view registration entry points — the closure is the whole app, not a few extra sources. It also
-  # has to be compiled with the same ENABLE_* defines the framework uses: httpserver and ThreadPool
-  # keep members behind those guards, so a mismatched define set reads misaligned members and the
-  # cases fail for the wrong reason. Kept out of discovery until the framework ships a shared object
-  # library the tests can link.
-  if(test_name MATCHES "pool_thread")
-    message(STATUS "ENABLE_TESTS=ON: ${test_name} skipped (needs the whole framework + its ENABLE_* defines)")
-    continue()
-  endif()
-
   add_executable(${test_name} ${test_src})
-  target_link_libraries(${test_name} PRIVATE ${paozhu_test_common_libs})
+  # These paths use the server singleton, controller registrations or compiled views.
+  # Keep the framework's ENABLE_* defines in sync with the class layouts in the tests.
+  if(test_name MATCHES "^(test_request_views|test_router_views|test_http2_form_views|test_pool_thread)$")
+    target_link_libraries(${test_name} PRIVATE paozhu_core)
+  else()
+    target_link_libraries(${test_name} PRIVATE ${paozhu_test_common_libs})
+  endif()
   if(test_name STREQUAL "test_websocket_close")
     target_sources(${test_name} PRIVATE
       "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/ws_parser.cpp"
@@ -236,42 +224,6 @@ foreach(test_src IN LISTS test_cpp_files)
     elseif(MSVC)
       target_compile_options(${test_name} PRIVATE /Gy /Gw)
       target_link_options(${test_name} PRIVATE /OPT:REF)
-    endif()
-  endif()
-
-  if(test_name MATCHES "^(test_request_views|test_router_views|test_http2_form_views)$")
-    target_sources(${test_name} PRIVATE
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/httppeer.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http_header.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/func.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/datetime.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/urlcode.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/cookie.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/serverconfig.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/server_localvar.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http2_frame.cpp"
-      "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http2_huffman.cpp"
-    )
-    if(test_name STREQUAL "test_http2_form_views")
-      target_sources(${test_name} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http2_parse.cpp")
-      target_sources(${test_name} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/client_session.cpp")
-    elseif(test_name STREQUAL "test_router_views")
-      target_sources(${test_name} PRIVATE
-        "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/router.cpp"
-        "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/viewmethold_reg.cpp"
-        "${CMAKE_SOURCE_DIR}/viewsrc/view/techempower/fortunes.cpp"
-      )
-    elseif(test_name STREQUAL "test_request_views")
-      target_sources(${test_name} PRIVATE
-        "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http_parse.cpp"
-        "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/rpc_parse.cpp"
-      )
-    endif()
-    target_compile_options(${test_name} PRIVATE -ffunction-sections -fdata-sections)
-    if(APPLE)
-      target_link_options(${test_name} PRIVATE -Wl,-dead_strip)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-      target_link_options(${test_name} PRIVATE -Wl,--gc-sections)
     endif()
   endif()
 
