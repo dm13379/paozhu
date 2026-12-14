@@ -649,11 +649,11 @@ void serverconfig::init_path(const std::string &explicit_path)
             }
         }
     }
-    if (configfile.size() > 0)
+    if (!configfile.empty())
     {
-        std::size_t found = configfile.find_last_of("/");
-        configpath        = configfile.substr(0, found);
-        configpath.push_back('/');
+        configpath = fs::path(configfile).remove_filename().generic_string();
+        if (configpath.empty())
+            configpath = "./";
     }
     server_loaclvar &static_server_var = get_server_global_var();
     static_server_var.config_path      = configpath;
