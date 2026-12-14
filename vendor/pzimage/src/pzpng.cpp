@@ -7,6 +7,7 @@
 #include <cmath>
 #include <algorithm>
 #include <zlib.h>
+#include <memory>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -1043,6 +1044,7 @@ bool png::inflateIDAT()
     strm.next_in  = idat_accum_.data();
     if (inflateInit(&strm) != Z_OK)
         return false;
+    std::unique_ptr<z_stream, decltype(&inflateEnd)> stream(&strm, inflateEnd);
 
     std::vector<uint8_t> out;
     out.reserve(expectedSize);
@@ -1052,7 +1054,6 @@ bool png::inflateIDAT()
     {
         if (out.size() + CHUNK > MAX_DECOMPRESSED_SIZE)
         {
-            inflateEnd(&strm);
             return false;
         }
         out.resize(out.size() + CHUNK);
@@ -1062,17 +1063,14 @@ bool png::inflateIDAT()
         if (ret == Z_STREAM_ERROR || ret == Z_DATA_ERROR ||
             ret == Z_MEM_ERROR || ret == Z_NEED_DICT)
         {
-            inflateEnd(&strm);
             return false;
         }
         if (ret == Z_BUF_ERROR && strm.avail_in > 0)
         {
-            inflateEnd(&strm);
             return false;
         }
         out.resize(out.size() - strm.avail_out);
     } while (ret != Z_STREAM_END);
-    inflateEnd(&strm);
 
     if (out.size() != expectedSize)
     {

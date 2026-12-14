@@ -1,6 +1,7 @@
 #include "pzzip.h"
 
 #include <zlib.h>
+#include <memory>
 #include <cerrno>
 #include <cstring>
 #include <ctime>
@@ -654,6 +655,7 @@ bool zip::decompress_to_sink_(const ZipEntry* entry,
         error_msg_ = "pzzip: zlib inflateInit2 failed";
         return false;
     }
+    std::unique_ptr<z_stream, decltype(&inflateEnd)> stream(need_inflate ? &strm : nullptr, inflateEnd);
 
     while (remaining > 0) {
         size_t to_read = std::min<size_t>(remaining, kChunkSize);
@@ -725,7 +727,6 @@ bool zip::decompress_to_sink_(const ZipEntry* entry,
         if (!success) break;
     }
 
-    if (need_inflate) inflateEnd(&strm);
 
     if (!success) return false;
 
@@ -934,6 +935,7 @@ bool zip::add_file(const std::string& filepath, const std::string& stored_name, 
             error_msg_ = "pzzip: deflateInit2 failed";
             return false;
         }
+        std::unique_ptr<z_stream, decltype(&deflateEnd)> stream(&strm, deflateEnd);
 
         strm.avail_in = static_cast<uInt>(file_size);
         strm.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(data.data()));
@@ -943,17 +945,14 @@ bool zip::add_file(const std::string& filepath, const std::string& stored_name, 
         int ret = deflate(&strm, Z_FINISH);
         if (ret != Z_STREAM_END) {
             error_msg_ = "pzzip: compression failed (deflate = " + std::to_string(ret) + ")";
-            deflateEnd(&strm);
             return false;
         }
 
         if (strm.total_out > UINT32_MAX) {
             error_msg_ = "pzzip: compressed size exceeds 4GB limit: " + filepath;
-            deflateEnd(&strm);
             return false;
         }
         compressed_size = static_cast<uint32_t>(strm.total_out);
-        deflateEnd(&strm);
 
         if (!write_local_header(zip_name, static_cast<uint32_t>(file_size), crc, compressed_size)) {
             return false;
@@ -977,6 +976,7 @@ bool zip::add_file(const std::string& filepath, const std::string& stored_name, 
             error_msg_ = "pzzip: deflateInit2 failed";
             return false;
         }
+        std::unique_ptr<z_stream, decltype(&deflateEnd)> stream(&strm, deflateEnd);
 
         std::vector<char> in_buf(kChunkSize);
         std::vector<char> out_buf(kChunkSize);
@@ -1051,11 +1051,9 @@ bool zip::add_file(const std::string& filepath, const std::string& stored_name, 
         crc = crc_val;
         if (strm.total_out > UINT32_MAX) {
             error_msg_ = "pzzip: stream compressed size exceeds 4GB limit: " + filepath;
-            deflateEnd(&strm);
             return false;
         }
         compressed_size = static_cast<uint32_t>(strm.total_out);
-        deflateEnd(&strm);
         src.close();
 
         if (!success) return false;
@@ -1147,6 +1145,7 @@ bool zip::add_file_from_memory(const std::string& zip_name, const char* data, si
         error_msg_ = "pzzip: deflateInit2 failed";
         return false;
     }
+    std::unique_ptr<z_stream, decltype(&deflateEnd)> stream(&strm, deflateEnd);
 
     strm.avail_in = static_cast<uInt>(len);
     strm.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(data));
@@ -1156,12 +1155,10 @@ bool zip::add_file_from_memory(const std::string& zip_name, const char* data, si
     int ret = deflate(&strm, Z_FINISH);
     if (ret != Z_STREAM_END) {
         error_msg_ = "pzzip: compression failed (deflate = " + std::to_string(ret) + ")";
-        deflateEnd(&strm);
         return false;
     }
 
     compressed_size = static_cast<uint32_t>(strm.total_out);
-    deflateEnd(&strm);
 
     if (!write_local_header(safe_name, static_cast<uint32_t>(len), crc, compressed_size)) {
         return false;
