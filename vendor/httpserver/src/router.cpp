@@ -194,27 +194,27 @@ int router::find_in_slot(unsigned int slot, std::string_view key, std::string &m
 }
 
 // — 注册名查找：本站 slot → 全局 slot 0 各一次原样查，都没中且名字不带开头的 '/' 时补一个 '/'
-//    再走一遍同样的两级；matched_name 回填真正命中的键名 —
+//    再走一遍同样的两级；命中条目的 registered_path 保存了规范化键名 —
 // 注册表的键一律带 '/'（reg_add 写入时规范化，注解口和手写口同一个规则），
 // 而 conf 里的钩子名、业务 push_next/push_last
 // 和 handler 返回的跳转名允许两种写法 ⇒ 只有这一侧收两种写法。
 // URL 那三个查表口（lookup_exact / lookup_registered / lookup_key_in_slots）不走这里，
 // 免得给请求路径补斜杠改变精确匹配语义
-int router::find_name_in_slots(unsigned int slot, const std::string &name, std::string &matched_name)
+int router::find_name_in_slots(unsigned int slot, const std::string &name)
 {
     if (name.empty())
         return -1;
 
-    int idx = find_in_slot(slot, name, matched_name);
+    int idx = find_in_slot(slot, name);
     if (idx < 0 && slot != 0)
-        idx = find_in_slot(0, name, matched_name);
+        idx = find_in_slot(0, name);
     if (idx >= 0 || name[0] == '/')
         return idx;
 
     std::string slashed = "/" + name;
-    idx                 = find_in_slot(slot, slashed, matched_name);
+    idx                 = find_in_slot(slot, slashed);
     if (idx < 0 && slot != 0)
-        idx = find_in_slot(0, slashed, matched_name);
+        idx = find_in_slot(0, slashed);
     if (idx >= 0)
     {
         DEBUG_LOG("route name matched with a prepended slash:%s", name.c_str());
@@ -300,7 +300,10 @@ int router::lookup_registered(std::shared_ptr<httppeer> &peer, std::string &matc
 int router::fallback_404_home(std::shared_ptr<httppeer> &peer, std::string &matched_path)
 {
     std::string const &key = peer->pathinfos.empty() ? std::string("/home") : std::string("/404");
-    return find_name_in_slots(peer_slot(peer), key, matched_path);
+    const int idx = find_name_in_slots(peer_slot(peer), key);
+    if (idx >= 0)
+        matched_path = _handlers[idx].registered_path;
+    return idx;
 }
 
 // — 注册名精确探测：本站 slot → 全局 slot 0，命中返回 handler 下标，没命中返回 -1 —
@@ -364,8 +367,7 @@ int router::find_sitecontent(std::shared_ptr<httppeer> &peer, const std::string 
 {
     if (sitecontent.empty() || _slots.empty())
         return -1;
-    std::string matched;
-    return find_name_in_slots(peer_slot(peer), sitecontent, matched);
+    return find_name_in_slots(peer_slot(peer), sitecontent);
 }
 
 // — 编排栈排空：业务在 handler 里 push_next/push_last("名字")，等被依赖的那条跑完（返回空串）后由这里弹出执行 —
@@ -385,8 +387,7 @@ int router::pop_flow_index(std::shared_ptr<httppeer> &peer, std::string &cur_pat
     while (!peer->flow_method->empty())
     {
         std::string name = peer->pop_flow();
-        std::string matched;
-        int idx = find_name_in_slots(peer_slot(peer), name, matched);
+        int idx = find_name_in_slots(peer_slot(peer), name);
         if (idx < 0)
         {
             DEBUG_LOG("flow stack name not registered, skip:%s", name.c_str());
@@ -397,7 +398,7 @@ int router::pop_flow_index(std::shared_ptr<httppeer> &peer, std::string &cur_pat
             DEBUG_LOG("flow stack pops a coro route on sync chain, stop drain:%s", name.c_str());
             return -1;
         }
-        cur_path = matched;
+        cur_path = _handlers[idx].registered_path;
         return idx;
     }
     return -1;
@@ -1071,10 +1072,7 @@ void router::validate_site_hooks()
         // 免得启动期说"注册了"而请求期查不到 ⇒ static_pre 变成静默放行
         auto registered = [slot = site.slot_id](const std::string &name) -> bool
         {
-            if (name.empty())
-                return false;
-            std::string matched;
-            return find_name_in_slots(slot, name, matched) >= 0;
+            return find_name_in_slots(slot, name) >= 0;
         };
 
         auto prune = [&registered](std::vector<std::string> &lists)

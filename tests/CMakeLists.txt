@@ -256,7 +256,11 @@ foreach(test_src IN LISTS test_cpp_files)
       target_sources(${test_name} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http2_parse.cpp")
       target_sources(${test_name} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/client_session.cpp")
     elseif(test_name STREQUAL "test_router_views")
-      target_sources(${test_name} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/router.cpp")
+      target_sources(${test_name} PRIVATE
+        "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/router.cpp"
+        "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/viewmethold_reg.cpp"
+        "${CMAKE_SOURCE_DIR}/viewsrc/view/techempower/fortunes.cpp"
+      )
     elseif(test_name STREQUAL "test_request_views")
       target_sources(${test_name} PRIVATE
         "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http_parse.cpp"

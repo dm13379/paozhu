@@ -97,9 +97,9 @@ class router
     static int find_in_slot(unsigned int slot, std::string_view key, std::string &matched_path);
 
     // 注册名（钩子名、跳转名、home/404）查找：本站 slot → 全局 slot 0，先按原样查，
-    // 未命中且名字不以 '/' 开头时补一个 '/' 再查一次；matched_name 回填真正命中的那个键名。
+    // 未命中且名字不以 '/' 开头时补一个 '/' 再查一次；需要匹配名的调用方从命中条目读取 registered_path。
     // URL 面（lookup_exact / lookup_registered / lookup_key_in_slots）不走这里，保持严格原样匹配。
-    static int find_name_in_slots(unsigned int slot, const std::string &name, std::string &matched_name);
+    static int find_name_in_slots(unsigned int slot, const std::string &name);
 
     // 整条 URL 原样注册的精确匹配：直接用 peer->urlpath，本站 slot → 全局 slot 0 各一次 find。
     // 正常 URL 只付这一次代价，段数再多也不建中间前缀，所以深路径的原样注册不受 6 段上限影响

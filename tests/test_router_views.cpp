@@ -6,6 +6,8 @@
 #include "router.h"
 #include "func.h"
 #include "serverconfig.h"
+#include "viewmethold_reg.h"
+#include "viewsrc.h"
 
 namespace
 {
@@ -76,6 +78,30 @@ int main()
     check(router.lookup_key_in_slots("/", 0) == static_cast<int>(root), "root route remains reachable");
 
     auto peer = std::make_shared<http::httppeer>();
+    const std::string hook = "/testwxpaycertislogin_co";
+    const int hook_index = static_cast<int>(add_route(hook.c_str()));
+    allocations = 0;
+    count_allocations = true;
+    const int found = router.find_sitecontent(peer, hook);
+    count_allocations = false;
+    check(found == hook_index, "prefixed hook name resolves");
+    check(allocations == 0, "registered hook lookup avoids a path copy");
+    check(router.find_sitecontent(peer, hook.substr(1)) == hook_index, "implicit slash resolves the same hook");
+
+    http::get_viewmetholdreg()["techempower/fortunes"] = http::view::techempower::fortunes;
+    peer->val["list"].set_array();
+    http::obj_val item;
+    item["id"] = 7;
+    item["message"] = "hello";
+    peer->val["list"].push(item);
+    const auto html = peer->fetchview("techempower/fortunes");
+    check(html.find("<td>7</td><td>hello</td>") != std::string::npos, "fetchview renders peer data");
+    check(peer->output.empty(), "fetchview leaves response untouched");
+    peer->view("techempower/fortunes");
+    check(peer->output == html, "view appends rendered peer data");
+    check(peer->fetchview("unknown").empty(), "missing template returns no HTML");
+    check(peer->output == html + "Not Found View unknown", "missing template appends diagnostic");
+
     peer->url = "/user/info/42?raw=%2F";
     check(http::build_urlpath("/user/info/42", peer->urlpath, peer->pathinfos), "build test path");
     peer->get["userid"] = "";
