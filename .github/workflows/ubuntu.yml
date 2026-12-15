@@ -25,9 +25,9 @@ jobs:
       - name: Configure Debug server and tests
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
-        run: cmake --build build --parallel 3
+        run: cmake --build build --parallel 3 -- -k
       - uses: actions/cache/save@v4
-        if: steps.compiler-cache.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-cache.outputs.cache-primary-key }}
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
@@ -42,6 +42,7 @@ jobs:
           name: ubuntu-ctest
           path: ctest.xml
       - name: Verify static cache over HTTP/1.1 and HTTP/2
+        if: ${{ success() || (!cancelled() && hashFiles('bin/paozhu') != '') }}
         run: python3 tests/static_cache/run.py --server "$PWD/bin/paozhu"
       - name: Publish static cache evidence
         if: always()
