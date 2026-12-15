@@ -387,10 +387,13 @@ bool decode_pg_row(std::string_view payload,
                 else
                 {
                     int year = 0, month = 0, day = 0;
-                    days_to_civil(days, year, month, day);
                     char buffer[96];
                     if (oid == 1082)
+                    {
+                        // PostgreSQL DATE counts days from 2000-01-01, days_to_civil from 1970-01-01.
+                        days_to_civil(static_cast<long long>(days) + 10957, year, month, day);
                         std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d", year, month, day);
+                    }
                     else
                     {
                         const std::uint64_t low = (static_cast<std::uint64_t>(static_cast<std::uint8_t>(field[4])) << 24) |
@@ -407,12 +410,8 @@ bool decode_pg_row(std::string_view payload,
                         const int hour = static_cast<int>(seconds_of_day / 3600);
                         const int minute = static_cast<int>(seconds_of_day / 60 % 60);
                         const int second = static_cast<int>(seconds_of_day % 60);
-                        if (oid == 1184)
-                            std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d %02d:%02d:%02d.%06lld",
-                                          year, month, day, hour, minute, second, fraction);
-                        else
-                            std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d %02d:%02d:%02d.%06lld",
-                                          year, month, day, hour, minute, second, fraction);
+                        std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d %02d:%02d:%02d.%06lld%s",
+                                      year, month, day, hour, minute, second, fraction, oid == 1184 ? "+00" : "");
                     }
                     text = buffer;
                 }

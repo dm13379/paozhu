@@ -220,8 +220,8 @@ void test_cold_warm_exact_value_decoding()
     std::string int2_binary;
     append_u16(int2_binary, static_cast<std::uint16_t>(-123));
     std::string int8_binary;
-    append_u32(int8_binary, 0xFFFFFFFFu);
-    append_u32(int8_binary, 0xFFFFFFF7u);
+    append_u32(int8_binary, 0x80000000u);
+    append_u32(int8_binary, 0);
     std::string float4_binary;
     append_u32(float4_binary, 0x3FC00000u);
     std::string float8_binary;
@@ -242,10 +242,11 @@ void test_cold_warm_exact_value_decoding()
     std::string timetz_binary = time_binary;
     append_u32(timetz_binary, 0);
     std::string timestamp_binary;
-    append_u32(timestamp_binary, 0);
-    append_u32(timestamp_binary, static_cast<std::uint32_t>(97445123456ULL));
+    constexpr std::uint64_t timestamp_us = 97445123456ULL;
+    append_u32(timestamp_binary, timestamp_us >> 32);
+    append_u32(timestamp_binary, static_cast<std::uint32_t>(timestamp_us));
     std::string oid_binary;
-    append_u32(oid_binary, 123);
+    append_u32(oid_binary, 0xFFFFFFFFu);
 
     const std::vector<std::string_view> text_values = {
         "-12345", "-123", "-9223372036854775808", "true", "4294967295", "1.5", "-2.25",
@@ -256,7 +257,6 @@ void test_cold_warm_exact_value_decoding()
         float4_binary, float8_binary, "{\"a\":1}", numeric_binary, date_binary, time_binary,
         timetz_binary, timestamp_binary, timestamp_binary, ""};
 
-    bool formats_ok = true;
     for (int round = 0; round < 2; ++round)
     {
         orm::pg_wire_result result;
@@ -282,11 +282,17 @@ void test_cold_warm_exact_value_decoding()
 
         std::string error;
         std::size_t callbacks = 0;
-        bool values_ok = result.consume(
+        bool values_ok = false;
+        const bool consumed = result.consume(
             [&](std::size_t, const std::vector<orm::col_value_variant> &values,
                 const std::vector<std::string> &)
             {
                 ++callbacks;
+                check(std::equal(result.col_formats.begin(), result.col_formats.end(),
+                                 columns.begin(), columns.end(),
+                                 [](std::uint16_t format, const wire_column &column)
+                                 { return format == column.format; }),
+                      "wire_cold_warm_formats_preserved");
                 if (values.size() != 15)
                     return false;
                 const auto equal_int = [&](std::size_t index, std::int64_t expected)
@@ -302,7 +308,7 @@ void test_cold_warm_exact_value_decoding()
                 const auto *float4 = std::get_if<double>(&values[5]);
                 const auto *float8 = std::get_if<double>(&values[6]);
                 const auto *oid = std::get_if<std::uint64_t>(&values[4]);
-                return equal_int(0, -12345) && equal_int(1, -123) &&
+                values_ok = equal_int(0, -12345) && equal_int(1, -123) &&
                        equal_int(2, -9223372036854775807LL - 1) && equal_int(3, 1) && oid &&
                        *oid == 4294967295ULL && float4 && *float4 == 1.5 && float8 &&
                        *float8 == -2.25 && equal_text(7, "{\"a\":1}") &&
@@ -312,13 +318,11 @@ void test_cold_warm_exact_value_decoding()
                        equal_text(12, "2000-01-02 03:04:05.123456") &&
                        equal_text(13, "2000-01-02 03:04:05.123456+00") &&
                        std::holds_alternative<std::monostate>(values[14]);
+                return true;
             }, error);
-        for (std::size_t i = 0; i < columns.size(); ++i)
-            formats_ok = formats_ok && result.col_formats[i] == columns[i].format;
-        values_ok = values_ok && callbacks == 1 && error.empty() && result.nodes.empty();
-        check(values_ok, warm ? "wire_warm_binary_exact_values" : "wire_cold_text_exact_values");
+        check(consumed && values_ok && callbacks == 1 && error.empty() && result.nodes.empty(),
+              warm ? "wire_warm_binary_exact_values" : "wire_cold_text_exact_values");
     }
-    check(formats_ok, "wire_cold_warm_formats_preserved");
 }
 
 void test_prepared_cache()
