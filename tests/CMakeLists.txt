@@ -29,6 +29,21 @@ add_library(paozhu_test_orm OBJECT ${PGCONN_SRCS})
 target_include_directories(paozhu_test_orm PUBLIC ${TEST_INCLUDE_DIRS})
 target_link_libraries(paozhu_test_orm PUBLIC project_warnings)
 
+# GCC emits the inline client_session::read_some coroutine even in tests that
+# never read a socket. Discard unused sections so only real callers need the
+# transport implementation, just as for other partial framework links.
+if(MSVC)
+  target_compile_options(paozhu_test_orm PUBLIC /Gy /Gw)
+  target_link_options(paozhu_test_orm INTERFACE /OPT:REF)
+elseif(APPLE OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(paozhu_test_orm PUBLIC -ffunction-sections -fdata-sections)
+  if(APPLE)
+    target_link_options(paozhu_test_orm INTERFACE -Wl,-dead_strip)
+  else()
+    target_link_options(paozhu_test_orm INTERFACE -Wl,--gc-sections)
+  endif()
+endif()
+
 # asio：非 vcpkg 模式下是根 CMake 创建的接口库，vcpkg 模式下是 asio::asio
 # asio: local interface target without vcpkg, imported asio::asio with vcpkg.
 if(TARGET asio)
@@ -228,20 +243,6 @@ foreach(test_src IN LISTS test_cpp_files)
     target_sources(${test_name} PRIVATE "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/jwt.cpp")
   endif()
 
-  if(test_name STREQUAL "test_db_decode")
-    if(APPLE OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-      target_compile_options(${test_name} PRIVATE -ffunction-sections -fdata-sections)
-    endif()
-    if(APPLE)
-      target_link_options(${test_name} PRIVATE -Wl,-dead_strip)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-      target_link_options(${test_name} PRIVATE -Wl,--gc-sections)
-    elseif(MSVC)
-      target_compile_options(${test_name} PRIVATE /Gy /Gw)
-      target_link_options(${test_name} PRIVATE /OPT:REF)
-    endif()
-  endif()
-
   if(test_name MATCHES "^(test_request_views|test_router_views|test_http2_form_views)$")
     target_sources(${test_name} PRIVATE
       "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/httppeer.cpp"
@@ -266,12 +267,6 @@ foreach(test_src IN LISTS test_cpp_files)
         "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http_parse.cpp"
         "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/rpc_parse.cpp"
       )
-    endif()
-    target_compile_options(${test_name} PRIVATE -ffunction-sections -fdata-sections)
-    if(APPLE)
-      target_link_options(${test_name} PRIVATE -Wl,-dead_strip)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-      target_link_options(${test_name} PRIVATE -Wl,--gc-sections)
     endif()
   endif()
 
