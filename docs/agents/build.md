@@ -3,17 +3,31 @@
 ### 10.4 Building the Project
 
 ```bash
-# CMake configuration
-mkdir build && cd build
-cmake ..                 # add -DENABLE_SQLITE=ON to build the [lite] tag (§XII)
-
-# Compile
-make -j$(nproc)
+# From the checkout root, add -DENABLE_SQLITE=ON for the [lite] tag (§XII)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel 3
 
 # Run
 ./bin/paozhu_cli         # CLI tool
 ./bin/paozhu             # Web server
 ```
+
+### Ubuntu pull request checks
+
+Start at the checkout root with the dependencies in [ubuntu.yml](../../.github/workflows/ubuntu.yml). The static file probe needs Python 3.10+, OpenSSL and curl with HTTP/2 support. Use Debug so the server stays in the foreground. Stop any manually launched instance before rebuilding.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_TESTS=ON
+cmake --build build --parallel 3
+ctest --test-dir build -LE '^(stress|live)$' --no-tests=error --output-on-failure --output-junit "$PWD/ctest.xml"
+python3 tests/static_cache/run.py --server "$PWD/bin/paozhu"
+```
+
+The CTest command excludes stress and live tests. The separate probe starts isolated servers and requests `/probe.js` over HTTP/1.1 and HTTP/2 on loopback. It checks identity and gzip content, HEAD, conditional and range responses, source replacement, memory admission and precedence between disk cache and adjacent gzip files.
+
+Trace `[default] static_cache_file_size` from [serverconfig.cpp](../../vendor/httpserver/src/serverconfig.cpp) through [server.cpp](../../vendor/httpserver/src/server.cpp) to `static_mem_load_sibling_runtime` in [static_mem_cache.hpp](../../vendor/httpserver/include/static_mem_cache.hpp).
+
+CI publishes `ctest.xml` as `ubuntu-ctest` and `artifacts/static-cache/` as `static-cache`. Start with `results.json`, then compare `checksums.txt`, `response-headers/` and each case's `server.log`. Linux `rchar` deltas include all process reads and are diagnostic only.
 
 ---
 
