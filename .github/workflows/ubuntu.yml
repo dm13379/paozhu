@@ -7,17 +7,30 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
     steps:
       - uses: actions/checkout@v5
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libbrotli-dev libssl-dev zlib1g-dev brotli openssl unzip
+          sudo apt-get install -y cmake ccache libbrotli-dev libssl-dev zlib1g-dev brotli openssl unzip curl
           unzip asio.zip
+      - uses: actions/cache/restore@v4
+        id: compiler-cache
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ubuntu-ccache-${{ github.sha }}
+          restore-keys: ubuntu-ccache-
       - name: Configure Debug server and tests
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_TESTS=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_TESTS=ON -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build build --parallel 3
+      - uses: actions/cache/save@v4
+        if: steps.compiler-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Run self-contained tests
         run: |
           ctest --test-dir build -LE '^(stress|live)$' --no-tests=error \
@@ -28,3 +41,11 @@ jobs:
         with:
           name: ubuntu-ctest
           path: ctest.xml
+      - name: Verify static cache over HTTP/1.1 and HTTP/2
+        run: python3 tests/static_cache/run.py --server "$PWD/bin/paozhu"
+      - name: Publish static cache evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-cache
+          path: artifacts/static-cache/
