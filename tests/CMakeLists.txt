@@ -148,6 +148,9 @@ foreach(test_src IN LISTS test_cpp_files)
   if(test_name MATCHES "stress")
     list(APPEND _labels "stress")
   endif()
+  if(test_name STREQUAL "test_conn_pool_borrow")
+    list(APPEND _labels "live")
+  endif()
   if(test_name MATCHES "mysql")
     list(APPEND _labels "mysql")
   endif()
@@ -347,7 +350,7 @@ else()
   target_link_libraries(oauth_store_probe PRIVATE ${paozhu_test_common_libs})
   add_test(NAME oauth_store_probe COMMAND oauth_store_probe)
   set_tests_properties(oauth_store_probe PROPERTIES
-    LABELS "unit;oauth"
+    LABELS "unit;oauth;live"
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     TIMEOUT 120)
 endif()

@@ -1,29 +1,30 @@
 name: ubuntu
-run-name: ${{ github.actor }} is testing out GitHub Actions 🚀
-on: [push]
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
-  Explore-GitHub-Actions:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "🎉 The job was automatically triggered by a ${{ github.event_name }} event."
-      - run: echo "🐧 This job is now running on a ${{ runner.os }} server hosted by GitHub!"
-      - run: echo "🔎 The name of your branch is ${{ github.ref }} and your repository is ${{ github.repository }}."
-      - name: Check out repository code
-        uses: actions/checkout@v5
-      - run: echo "💡 The ${{ github.repository }} repository has been cloned to the runner."
-      - run: echo "🖥️ The workflow is now ready to test your code on the runner."
-      - name: List files in the repository
-        run: |
-          ls ${{ github.workspace }}
-      - run: echo "🍏 This job's status is ${{ job.status }}."
+      - uses: actions/checkout@v5
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake libbrotli-dev libssl-dev zlib1g-dev brotli openssl unzip
           unzip asio.zip
-        # sudo apt-get install -y libgd-dev
-        # sudo apt-get install -y qrencode libqrencode-dev
+      - name: Configure Debug server and tests
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_TESTS=ON
       - name: Build
+        run: cmake --build build --parallel 3
+      - name: Run self-contained tests
         run: |
-          cmake .
-          make
+          ctest --test-dir build -LE '^(stress|live)$' --no-tests=error \
+            --output-on-failure --output-junit "$PWD/ctest.xml"
+      - name: Publish CTest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-ctest
+          path: ctest.xml
