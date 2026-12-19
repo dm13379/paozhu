@@ -5456,142 +5456,116 @@ if(log_enable)
 
 asio::awaitable<unsigned int> httpserver::client_rpc_loop(unsigned int readnum, std::shared_ptr<client_session> peer_session)
 {
-    std::shared_ptr<httppeer> peer = acquire_peer(peer_session->ioc_index);
-    std::shared_ptr<rpc_parse> rpc = std::make_shared<rpc_parse>();
+    auto peer = acquire_peer(peer_session->ioc_index);
+    auto rpc  = std::make_shared<rpc_parse>();
+    peer->socket_session = peer_session;
+    rpc->peer = peer;
 
-    peer->socket_session = peer_session->shared_from_this();
-    rpc->peer            = peer;
     std::string log_item;
+    const unsigned char *data = peer_session->_cache_data;
     try
     {
         for (;;)
         {
-            log_item.clear();
             if (readnum == 0)
             {
-                bool is_error = co_await peer_session->read_some(readnum, log_item);
-                if (is_error)
+                data = peer_session->_cache_data;
+                log_item.clear();
+                if (co_await peer_session->read_some(readnum, log_item))
                 {
-if(log_enable)
-{
-                    log_item.push_back(0x20);
-                    log_item.append(peer_session->client_ip);
-                    log_item.push_back(0x20);
-                    log_item.append(std::to_string(peer_session->client_port));
-
-                    log_item.push_back('\n');
-                    std::unique_lock<std::mutex> lock(log_mutex);
-                    error_loglist.emplace_back(log_item);
-                    lock.unlock();
-}
-                    peer_session->stop();
-                    co_return 3;
+                    if (log_enable)
+                    {
+                        log_item.push_back(' ');
+                        log_item.append(peer_session->client_ip);
+                        log_item.push_back(' ');
+                        log_item.append(std::to_string(peer_session->client_port));
+                        log_item.push_back('\n');
+                        std::lock_guard<std::mutex> lock(log_mutex);
+                        error_loglist.emplace_back(std::move(log_item));
+                    }
+                    break;
                 }
             }
 
             if (rpc->isbegin)
             {
-                rpc->process_append(peer_session->_cache_data, readnum);
+                rpc->process_append(data, readnum);
             }
             else
             {
-                rpc->process(peer_session->_cache_data, readnum);
+                rpc->process(data, readnum);
             }
 
             if (rpc->iserror)
             {
-                rpc->async_send_error();
-                co_await peer_session->async_send_writer(rpc->send_content);
-                co_return 3;
+                break;
             }
-
-            if (rpc->isfinish)
+            if (!rpc->isfinish)
             {
-                DEBUG_LOG("---  rpc co handle --------");
-                // 对齐 http1 dynamic：解析会话、设置默认响应状态
-                peer->linktype = 0;
-                peer->parse_session();
-                peer->status(200);
-                peer->content_type.clear();
-                // clear_peer_data() 不清 send_header，httppeer::clear() 又不在 RPC 链路上，
-                // 不在此清掉则上一个请求的自定响应头会跟着同连接的后续所有请求
-                peer->send_header.clear();
-                peer->etag.clear();
-                peer->output.clear();
+                readnum = 0;
+                continue;
+            }
 
-                // — v6: 链的执行统一在 router::co_resolve —
-                co_await get_router().co_resolve(peer);
+            peer->parse_session();
+            peer->status(200);
+            co_await get_router().co_resolve(peer);
 
-                if (!rpc->is_send)
+            if (!rpc->is_send)
+            {
+                if (peer->get_status() < 100)
                 {
-                    if (peer->get_status() < 100)
-                    {
-                        peer->status(200);
-                    }
-                    if (!peer->isset_type())
-                    {
-                        peer->type("text/html; charset=utf-8");
-                    }
-
-                    rpc->build_header();
-                    if (rpc->iserror)
-                    {
-                        rpc->async_send_error();
-                        co_await peer_session->async_send_writer(rpc->send_content);
-                        clear_peer_data(peer);
-                        rpc->reset();
-                        co_return 3;
-                    }
-
-                    co_await peer_session->async_send_writer(rpc->send_content);
-                    if (peer->output.size() > 0)
-                    {
-                        co_await peer_session->async_send_writer(peer->output);
-                    }
+                    peer->status(200);
+                }
+                if (!peer->isset_type())
+                {
+                    peer->type("text/html; charset=utf-8");
                 }
 
-                // 请求间清理 peer 数据，准备下一个请求
-                clear_peer_data(peer);
-                const unsigned int used = rpc->offsetnum;// reset() 会清 offsetnum，必须先取
-                rpc->reset();
-
-                // 同一 TCP 段里还带着下一条请求（流水线）：未消费字节前移到缓冲头，
-                // 下一轮 readnum != 0 会跳过 read_some，直接 process() 解析它。
-                // _cache_data 是 CACHE_DATA_LENGTH 的池缓冲，left <= CACHE_DATA_LENGTH 一定放得下。
-                if (used < readnum)
+                rpc->build_header();
+                if (rpc->iserror)
                 {
-                    unsigned int left = readnum - used;
-                    std::memmove(peer_session->_cache_data,
-                                 peer_session->_cache_data + used,
-                                 left);
-                    readnum = left;
-                    if (readnum < 4)
-                    {
-                        // process() 要求首包至少 4 字节 "rpc "；不足就补读，别误杀合法流水线
-                        bool bad = co_await peer_session->read_at_least(4, readnum, CACHE_DATA_LENGTH);
-                        if (bad)
-                        {
-                            peer_session->stop();
-                            co_return 3;
-                        }
-                    }
-                    continue;// 跳过末尾的 readnum = 0
+                    break;
+                }
+
+                // async_write 写完整个缓冲序列或报错。writer 的计数只有 32 位，超大响应
+                // 比较同宽计数，同时用关闭/错误标记区分 4 GiB 整数倍的成功与失败。
+                const auto written = co_await peer_session->async_send_writer(rpc->send_content, peer->output);
+                const auto expected = static_cast<unsigned int>(rpc->send_content.size() + peer->output.size());
+                if (peer_session->isclose || peer_session->iserror || written != expected)
+                {
+                    break;
                 }
             }
 
-            readnum = 0;
+            // 在原缓冲区继续消费同段后缀。下次 read_some 才从缓冲区头部重新填充。
+            data += rpc->offsetnum;
+            readnum -= rpc->offsetnum;
+            rpc->reset();
+            peer->clear();
+            for (auto *body : {&peer->output, &peer->rawcontent})
+            {
+                if (body->capacity() > CONST_PEER_BUFFER_SHRINK_SIZE)
+                {
+                    body->shrink_to_fit();
+                }
+            }
+        }
+        if (rpc->iserror)
+        {
+            rpc->async_send_error();
+            co_await peer_session->async_send_writer(rpc->send_content);
         }
     }
     catch (const std::exception &e)
     {
-        DEBUG_LOG("client exit exception");
-        peer_session->stop();
+        DEBUG_LOG("client rpc exception: %s", e.what());
     }
     catch (...)
     {
-        peer_session->stop();
+        DEBUG_LOG("client rpc exception");
     }
-    co_return 0;
+    peer_session->stop();
+    co_return 3;
 }
 
 // 同步钩子没给出结论（抛出 / 池没接单）时的日志形状：本文件里几条投池通路共用。

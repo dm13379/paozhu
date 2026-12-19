@@ -9,10 +9,8 @@
  *
  *
  */
-#include "server_localvar.h"
 #include "rpc_parse.h"
-#include "func.h"
-#include "cost_define.h"
+#include "rpc_wire.h"
 #include <cstdio>
 
 namespace http
@@ -73,6 +71,19 @@ bool is_pct_encoded(std::string_view s)
 }// namespace
 
 rpc_parse::rpc_parse() : uprawfile(nullptr, std::fclose) { iserror = false; }
+rpc_parse::~rpc_parse()
+{
+    discard_temp_file();
+}
+void rpc_parse::discard_temp_file()
+{
+    if (uprawfile)
+    {
+        uprawfile.reset();
+        std::remove(read_temp_file.c_str());
+    }
+    read_temp_file.clear();
+}
 void rpc_parse::set_chunk(bool c)
 {
     ischunked = c;
@@ -100,7 +111,7 @@ void rpc_parse::reset()
     read_key.clear();
     read_value.clear();
     raw_target.clear();
-    read_temp_file.clear();
+    discard_temp_file();
     status_msg.clear();
     send_content.clear();
     // 保留容量给 keep-alive 的下一次响应；只在超大响应后按阈值回收
@@ -108,7 +119,6 @@ void rpc_parse::reset()
     {
         send_content.shrink_to_fit();
     }
-    uprawfile = nullptr;
 }
 void rpc_parse::process_headkv()
 {
@@ -201,20 +211,9 @@ void rpc_parse::process_headkv()
             return;
         }
         has_size = true;
-        if (read_value.size() > 8)
-        {
-            // 长度字段最多 8 字节（long long）
-            iserror = true;
-            return;
-        }
         unsigned long long v = 0;
-        for (unsigned int i = 0; i < read_value.size(); i++)
+        if (!rpc_wire::read_size(read_value, v))
         {
-            v = (v << 8) + static_cast<unsigned char>(read_value[i]);
-        }
-        if (v > 68719476735ULL)
-        {
-            // 上限 64GiB-1，再大就超出 long long 累加的安全范围
             iserror = true;
             return;
         }
@@ -229,228 +228,17 @@ void rpc_parse::process_headkv()
 }
 void rpc_parse::process_value(const unsigned char *buffer, unsigned int readnum)
 {
-    if (val_size == 0)
-    {
-        // 空值：不消费净荷字节，直接去读行尾 0x0A
-        cur_process_type = 11;
-        return;
-    }
-    for (; offsetnum < readnum; offsetnum++)
-    {
-        read_value.push_back(buffer[offsetnum]);
-        val_size--;
-        if (val_size == 0)
-        {
-            cur_process_type = 11;
-            offsetnum++;
-            return;
-        }
-    }
+    rpc_wire::process_value(*this, buffer, readnum);
 }
 
 void rpc_parse::process_parameter(const unsigned char *buffer, unsigned int readnum)
 {
-    if (cur_process_type == 0)
-    {
-        if (read_key.empty() && offsetnum < readnum && buffer[offsetnum] == 0x0A)
-        {
-            // 空行（KV 段结束）作为新段首字节：直接进 body
-            offsetnum++;
-            isbody = true;
-            return;
-        }
-        for (unsigned int i = 0; offsetnum < readnum; offsetnum++)
-        {
-            if (buffer[offsetnum] == 0x20)
-            {
-                break;
-            }
-            // header key 必须是可打印 ASCII（不含空格与控制字符）
-            if (buffer[offsetnum] < 0x21 || buffer[offsetnum] > 0x7E)
-            {
-                iserror = true;
-                return;
-            }
-            read_key.push_back(buffer[offsetnum]);
-            i++;
-            if (i > 128)
-            {
-                iserror = true;
-                return;
-            }
-        }
-
-        if (read_key.size() > 128)
-        {
-            iserror = true;
-            return;
-        }
-        if (offsetnum >= readnum)
-        {
-            // 本段耗尽（key 未读完）：状态保留，下一段继续
-            return;
-        }
-        offsetnum++;// 循环不变式：能到此处 buffer[offsetnum] 必为分隔空格
-
-        if (offsetnum < readnum)
-        {
-            val_size = buffer[offsetnum];
-            offsetnum++;
-            if (offsetnum < readnum)
-            {
-                val_size         = (val_size << 8) + buffer[offsetnum];
-                cur_process_type = 10;
-                offsetnum++;
-                process_value(buffer, readnum);
-            }
-            else
-            {
-                // not finished
-                cur_process_type = 1;
-                return;
-            }
-        }
-        else
-        {
-            // not finished
-            cur_process_type = 2;
-            return;
-        }
-    }
-    else if (cur_process_type == 1)
-    {
-        if (offsetnum < readnum)
-        {
-            val_size         = (val_size << 8) + buffer[offsetnum];
-            cur_process_type = 10;
-            offsetnum++;
-            process_value(buffer, readnum);
-        }
-        else
-        {
-            // not finished
-            iserror = true;
-            return;
-        }
-    }
-    else if (cur_process_type == 2)
-    {
-        if (offsetnum < readnum)
-        {
-            val_size = buffer[offsetnum];
-            offsetnum++;
-            if (offsetnum < readnum)
-            {
-                val_size         = (val_size << 8) + buffer[offsetnum];
-                cur_process_type = 10;
-                offsetnum++;
-                process_value(buffer, readnum);
-            }
-            else
-            {
-                // 本段只送到值长的高字节：留作 1 态，下一段续低字节
-                cur_process_type = 1;
-                return;
-            }
-        }
-        else
-        {
-            // not finished
-            iserror = true;
-            return;
-        }
-    }
-    else if (cur_process_type == 10)
-    {
-        process_value(buffer, readnum);
-    }
-    else if (cur_process_type == 12)
-    {
-        if (offsetnum >= readnum)
-        {
-            return;// 空段：保持 12 态等下一段，不越界、不误断连
-        }
-        if (buffer[offsetnum] != 0x0A)
-        {
-            iserror = true;
-            return;
-        }
-        offsetnum++;
-        cur_process_type = 0;
-        //重新开始kv read kv
-    }
-
-    if (cur_process_type == 11)
-    {
-        if (offsetnum < readnum)
-        {
-            // 行尾 0x0A 必须存在：跨段与否不改变一条 KV 的合法性判定
-            if (buffer[offsetnum] != 0x0A)
-            {
-                iserror = true;
-                return;
-            }
-            offsetnum++;
-
-            process_headkv();
-            cur_process_type = 0;
-            read_key.clear();
-            read_value.clear();
-        }
-        else if (offsetnum == readnum)
-        {
-            process_headkv();
-            cur_process_type = 12;
-            read_key.clear();
-            read_value.clear();
-        }
-        else
-        {
-            // not finished
-            iserror = true;
-            return;
-        }
-    }
-
-    if (iserror)
-    {
-        return;
-    }
-
-    if (offsetnum < readnum)
-    {
-        //test the end
-        if (buffer[offsetnum] == 0x0A)
-        {
-            offsetnum++;
-            isbody = true;
-            return;
-        }
-    }
-    else
-    {
-        //the end
-        return;
-    }
-
-    // next
-    process_parameter(buffer, readnum);
+    rpc_wire::process_parameter(*this, buffer, readnum, /*request=*/true);
 }
+
 void rpc_parse::process(const unsigned char *buffer, unsigned int readnum)
 {
-    isbegin   = true;
-    offsetnum = 0;
-
-    if (readnum > 3 && buffer[0] == 'r' && buffer[1] == 'p' && buffer[2] == 'c' && buffer[3] == 0x20)
-    {
-        offsetnum = 4;
-    }
-    else
-    {
-        iserror = true;
-        return;
-    }
-
+    isbegin = true;
     peer->querystring = {};
     peer->pathinfos.clear();
     peer->url.clear();
@@ -464,9 +252,9 @@ void rpc_parse::process(const unsigned char *buffer, unsigned int readnum)
     kv_bytes         = 0;
     has_host         = false;
     has_size         = false;
-    cur_process_type = 20;
+    cur_process_type = 19;
 
-    process_line(buffer, readnum);
+    process_append(buffer, readnum);
 }
 
 // 请求行跨段解析：'rpc ' 之后、0x0A 之前的字节逐字节处理，跨段时状态与临时串保留，
@@ -613,28 +401,8 @@ void rpc_parse::after_line(const unsigned char *buffer, unsigned int readnum)
         }
     }
 
-    if (offsetnum >= readnum)
-    {
-        return;// 段恰在请求行后结束：KV 段留给下一段
-    }
-
-    if (buffer[offsetnum] == 0x0A)
-    {
-        //test the end
-        offsetnum++;
-        isbody = true;
-    }
-    else
-    {
-        process_parameter(buffer, readnum);
-    }
-    //in parameter
-    if (iserror)
-    {
-        return;
-    }
-
-    if (isbody)
+    process_parameter(buffer, readnum);
+    if (!iserror && isbody)
     {
         process_body(buffer, readnum);
     }
@@ -658,6 +426,25 @@ void rpc_parse::process_append(const unsigned char *buffer, unsigned int readnum
     {
         process_body(buffer, readnum);
         return;
+    }
+    if (cur_process_type == 19)
+    {
+        // 后续请求的前缀也可能跨段。line_bytes 先记录前缀进度，请求行限额不含这 4 字节。
+        constexpr std::string_view prefix = "rpc ";
+        while (line_bytes < prefix.size())
+        {
+            if (offsetnum == readnum)
+            {
+                return;
+            }
+            if (buffer[offsetnum++] != prefix[line_bytes++])
+            {
+                iserror = true;
+                return;
+            }
+        }
+        line_bytes       = 0;
+        cur_process_type = 20;
     }
     if (cur_process_type == 20 || cur_process_type == 21 || cur_process_type == 22)
     {
@@ -685,112 +472,65 @@ void rpc_parse::process_body(const unsigned char *buffer, unsigned int readnum)
         return;
     }
 
-    if (body_size == 0)
+    // 仅消费当前请求的正文。同段后缀由 client_rpc_loop 交给下一帧。
+    const unsigned int take = static_cast<unsigned int>((std::min<long long>)(readnum - offsetnum, body_sub));
+    if (take > 0)
     {
-        isfinish             = true;
-        peer->content_length = 0;
-        return;
-    }
-
-    // 本段可提供的 body 字节数，按剩余量截断
-    unsigned int take = 0;
-    if (offsetnum < readnum)
-    {
-        take = readnum - offsetnum;
-        if (static_cast<unsigned long long>(take) > static_cast<unsigned long long>(body_sub))
+        if (body_size > 16384)
         {
-            take = static_cast<unsigned int>(body_sub);
-        }
-    }
-
-    if (body_size > 16384)
-    {
-        if (uprawfile == nullptr)
-        {
-            server_loaclvar &localvar = get_server_global_var();
-
-            // 落盘名统一由 make_http_temp_raw_name() 生成：文件名带 pzraw_ 前缀，
-            // 该前缀是 httpwatch 周期清理时识别「框架自己的临时文件」的唯一依据，
-            // 不要在此自行拼接文件名，否则文件会长期留在 temp_path 里。
-            read_value = localvar.temp_path;
-            read_value.append(make_http_temp_raw_name());
-
-            // uprawfile = fopen(upfile.tempfile.c_str(), "wb");
-            uprawfile.reset(fopen(read_value.c_str(), "wb"));
-
-            peer->files["tempraw"].set_object();
-            peer->files["tempraw"]["name"]     = "tempraw";
-            peer->files["tempraw"]["filename"] = "";
-            peer->files["tempraw"]["tempfile"] = read_value;
-            peer->files["tempraw"]["type"]     = "application/octet-stream";
-            peer->files["tempraw"]["size"]     = body_size;
-            peer->files["tempraw"]["error"]    = 0;
-        }
-
-        if (uprawfile == nullptr)
-        {
-            iserror = true;
-            return;
-        }
-        if (take > 0)
-        {
-            if (fwrite(&buffer[offsetnum], take, 1, uprawfile.get()) != 1)
+            if (!uprawfile)
             {
-                // 磁盘满/写失败：落盘文件已截断，不能按已收完继续分发
+                uprawfile.reset(rpc_wire::open_temp_file(read_temp_file));
+            }
+            if (!uprawfile || std::fwrite(buffer + offsetnum, 1, take, uprawfile.get()) != take)
+            {
+                discard_temp_file();
                 iserror = true;
                 return;
             }
-            offsetnum += take;
         }
+        else
+        {
+            peer->rawcontent.append(reinterpret_cast<const char *>(buffer + offsetnum), take);
+        }
+        offsetnum += take;
         body_sub -= take;
-        if (body_sub == 0)
-        {
-            uprawfile.reset(nullptr);
-            isfinish             = true;
-            peer->content_length = content_size;
-        }
-    }
-    else
-    {
-        if (take > 0)
-        {
-            peer->rawcontent.append((char *)&buffer[offsetnum], take);
-            offsetnum += take;
-        }
-        body_sub -= take;
-        if (body_sub == 0)
-        {
-            isfinish             = true;
-            peer->content_length = content_size;
-        }
     }
 
-    // isfinish 之后本段剩余字节不在此判错：由 client_rpc_loop 前移缓冲头，
-    // 下一轮作为下一条请求继续解析（同段/跨段的流水线行为一致）。
-    // offsetnum 保留为本次消费到的位置，loop 在 reset() 之前读取它。
+    if (body_sub != 0)
+    {
+        return;
+    }
+    if (uprawfile)
+    {
+        // fclose 也可能报告延迟写错误。完整落盘后才交给业务，未消费的成品仍由 httpwatch 回收。
+        if (std::fclose(uprawfile.release()) != 0)
+        {
+            std::remove(read_temp_file.c_str());
+            read_temp_file.clear();
+            iserror = true;
+            return;
+        }
+        auto &file = peer->files["tempraw"];
+        file.set_object();
+        file["name"]     = "tempraw";
+        file["filename"] = "";
+        file["tempfile"] = read_temp_file;
+        file["type"]     = "application/octet-stream";
+        file["size"]     = body_size;
+        file["error"]    = 0;
+        read_temp_file.clear();
+    }
+    peer->content_length = content_size;
+    isfinish = true;
 }
 
 void rpc_parse::async_send_error()
 {
-    send_content.clear();
-    send_content.append("rpc");
-    send_content.push_back(0x20);
-    send_content.append("000");
-    send_content.push_back(0x20);
-    // 错误帧状态文本固定为空：不拼 status_msg，恒空字段将来被赋值也不会成为注入口
-    send_content.push_back(0x0A);
-    send_content.append("type ");
-    send_content.push_back(0x00);
-    send_content.push_back(0x09);
-    send_content.append("text/html");
-    send_content.push_back(0x0A);
-    send_content.append("size ");
-    send_content.push_back(0x00);
-    send_content.push_back(0x01);
-    send_content.push_back(0x11);
-    send_content.push_back(0x0A);
-    send_content.push_back(0x0A);
-    send_content.append("rpc server error!");
+    send_content = "rpc 000 \n";
+    rpc_wire::append_kv(send_content, "type", "text/html");
+    rpc_wire::append_kv(send_content, "size", "\x11");
+    send_content.append("\nrpc server error!");
 }
 
 void rpc_parse::build_header()
@@ -846,109 +586,27 @@ void rpc_parse::build_header()
 
     if (ischunked)
     {
-        send_content.append("chunk ");
-        send_content.push_back(0x00);
-        send_content.push_back(0x04);
-        send_content.append("plan");
+        rpc_wire::append_kv(send_content, "chunk", "plan");
     }
-    else
-    {
-        send_content.append("size ");
-
-        if (peer->output.size() <= 0xFFFF)
-        {
-            send_content.push_back(0x00);
-            send_content.push_back(0x02);
-            unsigned short value_size = peer->output.size();
-            unsigned char a           = value_size & 0xFF;
-            value_size                = value_size & 0xFF00;
-            unsigned char b           = value_size >> 8;
-            send_content.push_back(b);
-            send_content.push_back(a);
-        }
-        else if (peer->output.size() <= 0xFFFFFFFF)
-        {
-            send_content.push_back(0x00);
-            send_content.push_back(0x04);
-
-            unsigned int value_size = peer->output.size();
-            unsigned char a;
-            a = (value_size & 0xFF000000) >> 24;
-            send_content.push_back(a);
-            a = (value_size & 0xFF0000) >> 16;
-            send_content.push_back(a);
-            a = (value_size & 0xFF00) >> 8;
-            send_content.push_back(a);
-            a = value_size & 0xFF;
-            send_content.push_back(a);
-        }
-        else if (peer->output.size() <= 0xFFFFFFFFFF)
-        {
-            send_content.push_back(0x00);
-            send_content.push_back(0x05);
-
-            unsigned long long value_size = peer->output.size();
-            unsigned char a;
-            a = (value_size & 0xFF00000000) >> 32;
-            send_content.push_back(a);
-            a = (value_size & 0xFF000000) >> 24;
-            send_content.push_back(a);
-            a = (value_size & 0xFF0000) >> 16;
-            send_content.push_back(a);
-            a = (value_size & 0xFF00) >> 8;
-            send_content.push_back(a);
-            a = value_size & 0xFF;
-            send_content.push_back(a);
-        }
-        else
-        {
-            iserror = true;
-            return;
-        }
-    }
-
-    send_content.push_back(0x0A);
-    send_content.append("type ");
-
-    if (!is_one_line(peer->content_type))
+    else if (!rpc_wire::append_size(send_content, peer->output.size()))
     {
         iserror = true;
         return;
     }
 
-    if (peer->content_type.size() == 0)
+    const std::string_view type = peer->content_type.empty() ? std::string_view("text/html") : std::string_view(peer->content_type);
+    if (!is_one_line(peer->content_type) || !rpc_wire::append_kv(send_content, "type", type))
     {
-        send_content.push_back(0x00);
-        send_content.push_back(0x09);
-        send_content.append("text/html");
+        iserror = true;
+        return;
     }
-    else
-    {
-        if (peer->content_type.size() > 0xFFFF)
-        {
-            send_content.push_back(0x00);
-            send_content.push_back(0x09);
-            send_content.append("text/html");
-            iserror = true;
-            return;
-        }
-
-        unsigned short value_size = peer->content_type.size();
-        unsigned char a           = value_size & 0xFF;
-        value_size                = value_size & 0xFF00;
-        unsigned char b           = value_size >> 8;
-        send_content.push_back(b);
-        send_content.push_back(a);
-        send_content.append(peer->content_type);
-    }
-    send_content.push_back(0x0A);
 
     std::string temp_h;
     for (const auto &[map_k, map_value] : peer->send_header)
     {
-        if (map_value.size() > 0xFFFF || !is_one_line(map_k) || !is_one_line(map_value))
+        if (!is_one_line(map_k) || !is_one_line(map_value))
         {
-            // 长度前缀只有 2 字节，超出会声明长度与实写字节不一致；CR/LF 会注入 KV 行
+            // CR/LF 会注入 KV 行。
             iserror = true;
             return;
         }
@@ -967,16 +625,11 @@ void rpc_parse::build_header()
             }
         }
 
-        send_content.append(temp_h);
-        send_content.push_back(0x20);
-        unsigned short value_size = map_value.size();
-        unsigned char a           = value_size & 0xFF;
-        value_size                = value_size & 0xFF00;
-        unsigned char b           = value_size >> 8;
-        send_content.push_back(b);
-        send_content.push_back(a);
-        send_content.append(map_value);
-        send_content.push_back(0x0A);
+        if (!rpc_wire::append_kv(send_content, temp_h, map_value))
+        {
+            iserror = true;
+            return;
+        }
     }
     send_content.push_back(0x0A);
 }

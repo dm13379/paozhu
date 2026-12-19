@@ -18,6 +18,9 @@ class rpc_parse : public std::enable_shared_from_this<rpc_parse>
 {
   public:
     rpc_parse();
+    rpc_parse(rpc_parse &&) = default;
+    rpc_parse &operator=(rpc_parse &&) = default;
+    ~rpc_parse();
     void reset();
     void set_chunk(bool c);
     void process_headkv();
@@ -59,6 +62,9 @@ class rpc_parse : public std::enable_shared_from_this<rpc_parse>
     std::string send_content;
     std::shared_ptr<httppeer> peer;
     std::unique_ptr<std::FILE, int (*)(FILE *)> uprawfile;
+
+  private:
+    void discard_temp_file();
 };
 }// namespace http
 #endif
