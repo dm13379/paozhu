@@ -1,0 +1,16 @@
+diff --git a/vendor/httpserver/src/server.cpp b/vendor/httpserver/src/server.cpp
+--- a/vendor/httpserver/src/server.cpp
++++ b/vendor/httpserver/src/server.cpp
+@@ -5543,11 +5543,7 @@
+                         co_return 3;
+                     }
+ 
+-                    co_await peer_session->async_send_writer(rpc->send_content);
+-                    if (peer->output.size() > 0)
+-                    {
+-                        co_await peer_session->async_send_writer(peer->output);
+-                    }
++                    co_await peer_session->async_send_writer(std::string_view(rpc->send_content), std::string_view(peer->output));
+                 }
+ 
+                 // 请求间清理 peer 数据，准备下一个请求
