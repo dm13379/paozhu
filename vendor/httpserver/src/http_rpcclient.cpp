@@ -83,6 +83,15 @@ void encode_request(const rpc_client &client, std::string *header)
     header->push_back('\n');
 }
 
+void close_sockets(rpc_client &client)
+{
+    asio::error_code ignored;
+    if (client.sslsock)
+        client.sslsock->next_layer().close(ignored);
+    if (client.sock)
+        client.sock->close(ignored);
+}
+
 struct io_guard
 {
     std::atomic_flag &lock;
@@ -156,9 +165,7 @@ void rpc_client::set_url(std::string_view name)
     url = slash == std::string_view::npos ? std::string_view("/") : name.substr(slash);
 }
 
-// client_context 持 timeout_mutex 调用。第一拍标记，第二拍唤醒读写。
-// 只用登记时保存的 TCP 句柄，不跨线程读写 Asio 流、错误或解析状态。
-// 当前连接的所有者先在同一把锁下反注册，再 close，句柄不会被新连接复用。
+// client_context 持 timeout_mutex 调用。第一拍发布过期标记，第二拍才回收连接。
 bool expire_rpc(rpc_client &client, unsigned int now)
 {
     if (!client.timed_out_.load())
@@ -170,6 +177,15 @@ bool expire_rpc(rpc_client &client, unsigned int now)
     }
     if (client.timeout_socket_)
     {
+        // 两端空闲后才可直接 close。后来进入的 prepare / begin_raw 会先看到过期，
+        // 与显式关闭一样，触碰套接字前必须经 stop_timeout 等待同一把锁。
+        if (!client.socket_read_lock.test() && !client.socket_write_lock_.test())
+        {
+            close_sockets(client);
+            return true;
+        }
+
+        // 在途操作只用原生句柄唤醒，保留登记给操作方清理或下一拍空闲回收。
         const auto &handle = *client.timeout_socket_;
         ::shutdown(handle, asio::socket_base::shutdown_both);
 #ifdef _WIN32
@@ -177,7 +193,7 @@ bool expire_rpc(rpc_client &client, unsigned int now)
         ::CancelIoEx(reinterpret_cast<HANDLE>(static_cast<SOCKET>(handle)), nullptr);
 #endif
     }
-    return true;
+    return false;
 }
 
 void rpc_client::arm_timeout()
@@ -220,11 +236,7 @@ void rpc_client::stop_timeout()
 void rpc_client::close_connect()
 {
     stop_timeout();
-    asio::error_code ignored;
-    if (sslsock)
-        sslsock->next_layer().close(ignored);
-    if (sock)
-        sock->close(ignored);
+    close_sockets(*this);
     sslsock.reset();
     sock.reset();
     ssl_context.reset();

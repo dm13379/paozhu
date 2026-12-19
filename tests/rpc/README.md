@@ -34,7 +34,7 @@ $prefix = (Resolve-Path "$b/env/.pixi/envs/default").Path
 $env:Path = "$prefix;$prefix\Library\bin;$env:Path"
 $base = 'bbe40894a1d58ef7947acca0bee297e956aac0eb'
 python tests/rpc/prepare.py "$b/src-old" --ref $base
-python tests/rpc/prepare.py "$b/src-new" --ref 06ee7edf17
+python tests/rpc/prepare.py "$b/src-new"
 python tests/rpc/prepare.py "$b/src-mid" --ref b1fb40a405
 python tests/rpc/prepare.py "$b/src-gather" --ref $base
 git apply --directory=build/rpc/repro/src-gather tests/rpc/server_gather.patch
@@ -45,7 +45,9 @@ foreach ($v in 'old','new','mid','gather') {
 }
 ```
 
-`old` 是原版，`gather` 只给原版服务端打合写补丁；`mid` 无条件合写响应，`new` 是按容量决定是否合写的最终版，两者客户端相同。`prepare.py` 在本仓库 `build/` 下创建新目录，归档指定提交，在副本中执行 `mini_project.sh`，恢复原测试控制器，加入测量路由并解压 Asio；CMake 用 `paozhu_pre` 生成声明和路由。不要在工作树执行裁剪脚本。测当前工作区时，准备 `src-new` 省略 `--ref`，后续可用 `python tests/rpc/prepare.py "$b/src-new" --refresh` 同步 RPC 文件，再 `cmake --build "$b/new"`。不要刷新固定版本对照组。
+`old` 是原版，`gather` 只给原版服务端打合写补丁；`mid` 无条件合写响应，`new` 使用当前工作区的 RPC 文件，按容量决定是否合写。若要复现实验记录中的固定版本，准备 `src-new` 时加 `--ref 06ee7edf17`；该版本与 `mid` 客户端相同，尚未修复空闲句柄回收，不用于新版正确性检查。
+
+`prepare.py` 在本仓库 `build/` 下创建新目录，归档指定提交，在副本中执行 `mini_project.sh`，恢复原测试控制器，加入测量路由并解压 Asio；CMake 用 `paozhu_pre` 生成声明和路由。不要在工作树执行裁剪脚本。后续可用 `python tests/rpc/prepare.py "$b/src-new" --refresh` 同步当前工作区 RPC 文件，再 `cmake --build "$b/new"`。不要刷新固定版本对照组。
 
 ## 运行与对照
 
@@ -85,7 +87,9 @@ Measure-Rpc new new 'fresh,async,reuse,async-reuse' final
 
 `Measure-Rpc` 的第 3、4 个参数是模式列表、输出名，其余参数透传给 `run.py`。`writes-*`、`isolate-*`、`edge-*`、`large-*` 的版本顺序和参数见[实验记录](EXPERIMENTS.md)；每次切换服务端时也要换输出名。`isolate-*-new` 的服务端选 `mid`，`large-*-new` 选 `new`。
 
-- `rpc_checks URL` 验证请求/响应各切点、逐字节续传、定长/分块、同缓冲多帧、空与二进制正文、同步与协程共用连接、跨路由状态隔离、显式建连及对象释放。`run.py` 还通过 `faults.py` 明文代理调用 `rpc_checks URL fault KIND`：真实服务已响应后再延迟、丢弃、截断、追加字节、移除长度或保持静默，检查换连接及不重放。`rpc_views` 单独运行已有请求视图用例。跨版本用回显基准验证互通，不要求旧端通过针对原版缺陷的检查。
+- `rpc_checks URL` 验证请求/响应各切点、逐字节续传、定长/分块、同缓冲多帧、空与二进制正文、同步与协程共用连接、跨路由状态隔离、显式建连及对象释放。跨版本用回显基准验证互通，不要求旧端通过针对原版缺陷的检查。
+- **空闲回收**：明文和 TLS 均在回显成功后保留客户端，不再操作它。检查先确认底层 TCP 句柄有效，再用 `getsockopt(SO_TYPE)` 等待系统报告句柄失效（Windows `WSAENOTSOCK`，POSIX `EBADF`），仅断开读写不算回收。等待上限 12 秒，覆盖 1 秒超时、整秒取整和共享线程的两轮 4 秒扫描。随后用原客户端发送两个不同 ID 的二进制请求，逐一核对完整回显和新连接的复用，再释放对象。
+- `run.py` 还通过 `faults.py` 明文代理调用 `rpc_checks URL fault KIND`：真实服务已响应后再延迟、丢弃、截断、追加字节、移除长度或保持静默，检查换连接及不重放。`rpc_views` 单独运行已有请求视图用例。
 - 直连已配置服务：`rpc_bench http[s]://HOST:PORT/rpc_bench_echo MODE BYTES WORKERS COUNT WARMUP`。`HOST` 仅限 `127.0.0.1` 或 `localhost`。`fresh` / `reuse` 调 `send`，`async` / `async-reuse` 调 `async_send`；每对模式中前者每次新建，后者每 worker 串行复用。负对照 `Measure-Rpc old old reuse stale --protocols http --sizes 64 --workers 1 --count 3 --warmup 0` 会因旧页校验失败而报错。
 - **原型只与原型比。** `proto-new` 与 `proto-reuse` 比每次建连和复用；固定 `proto-reuse` 改 worker 数比串行和有界多连接，每连接最多一个在途请求；与 `proto-gather` 比请求拼接和分散写。原型使用独立同步收发和生产解析器，不是公开 API 的内部计时。
 - `rpc_bench parse BYTES COUNT` 只测内存响应（≤ 16 MiB）。每帧新建客户端，以真实响应头加 2048 字节正文分片比较 `current` 与读头后额外预留容量的 `reserve`；新版两组生产代码都会按需预留。`parse_us` 为成功帧平均解析时间，分位数和分配只包围解析；整批 CPU 和墙钟还含换对象、校验。逐帧比对字节，`checksum` 只对应末帧。

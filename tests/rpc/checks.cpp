@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -15,6 +17,11 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <sys/socket.h>
+#endif
 #include <asio.hpp>
 #include "datetime.h"
 #include "http_rpcclient.h"
@@ -187,6 +194,41 @@ void check_parsers()
         require(parser.page.status_msg.empty() && parser.page.header.empty(), "empty response consumed next frame"); });
 }
 
+template <class Inspect>
+auto inspect_socket(const Client &client, Inspect inspect)
+{
+    std::lock_guard lock(http::get_client_context_obj().timeout_mutex);
+    require(client.sslsock || client.sock, "no TCP socket after successful RPC operation");
+    return inspect(client.sslsock ? client.sslsock->next_layer() : *client.sock);
+}
+
+bool socket_open(const asio::ip::tcp::socket::native_handle_type &handle)
+{
+    // Serialize the OS query with closesocket, without touching the client's Asio objects.
+    std::lock_guard lock(http::get_client_context_obj().timeout_mutex);
+    int type = 0;
+#ifdef _WIN32
+    int size = sizeof(type);
+#else
+    socklen_t size = sizeof(type);
+#endif
+    if (::getsockopt(handle, SOL_SOCKET, SO_TYPE, reinterpret_cast<char *>(&type), &size) == 0)
+    {
+        require(type == SOCK_STREAM, "expected a TCP socket");
+        return true;
+    }
+#ifdef _WIN32
+    const auto error = ::WSAGetLastError();
+    if (error == WSAENOTSOCK)
+        return false;
+#else
+    const auto error = errno;
+    if (error == EBADF)
+        return false;
+#endif
+    throw std::system_error(error, std::system_category(), "getsockopt(SO_TYPE)");
+}
+
 asio::awaitable<void> check_calls(std::string_view url)
 {
     auto client = std::make_shared<Client>();
@@ -225,6 +267,28 @@ asio::awaitable<void> check_calls(std::string_view url)
     client->send();
     require(echo(*client, "209", {}) == port, "path change replaced the connection");
 
+    const auto handle = inspect_socket(*client, [](auto &socket)
+                                       { return socket.native_handle(); });
+    require(socket_open(handle), "RPC socket already closed before idle timeout");
+    // Allow for the one-second timeout, whole-second rounding and two four-second scans.
+    const auto idle_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+    asio::steady_timer poll(co_await asio::this_coro::executor);
+    do
+    {
+        require(std::chrono::steady_clock::now() < idle_deadline, "idle RPC socket handle still open");
+        poll.expires_after(std::chrono::milliseconds(100));
+        co_await poll.async_wait(asio::use_awaitable);
+    } while (socket_open(handle));
+
+    const auto resumed = binary("210");
+    prepare(*client, "210", resumed);
+    co_await client->async_send();
+    const auto resumed_port = echo(*client, "210", resumed);
+    const auto reused       = binary("211");
+    prepare(*client, "211", reused);
+    client->send();
+    require(echo(*client, "211", reused) == resumed_port, "new connection not reused after idle timeout");
+
     std::weak_ptr<Client> lifetime = client;
     client.reset();
     // A concurrent scan may still own the client briefly after locking its weak_ptr.
@@ -235,15 +299,15 @@ asio::awaitable<void> check_calls(std::string_view url)
 
     client = std::make_shared<Client>();
     require(co_await client->async_connect(url, 5), "explicit async RPC connect failed");
-    require(client->sslsock || client->sock, "async_connect did not open a socket");
-    port             = (client->sslsock ? client->sslsock->next_layer() : *client->sock).local_endpoint().port();
-    const auto first = binary("210");
-    prepare(*client, "210", first);
+    port             = inspect_socket(*client, [](auto &socket)
+                                      { return socket.local_endpoint().port(); });
+    const auto first = binary("212");
+    prepare(*client, "212", first);
     co_await client->async_send();
-    require(echo(*client, "210", first) == port, "async_send replaced the explicit connection");
-    prepare(*client, "211", {});
+    require(echo(*client, "212", first) == port, "async_send replaced the explicit connection");
+    prepare(*client, "213", {});
     client->send();
-    require(echo(*client, "211", {}) == port, "send replaced the async connection");
+    require(echo(*client, "213", {}) == port, "send replaced the async connection");
 }
 
 void check_server(std::string_view url)
