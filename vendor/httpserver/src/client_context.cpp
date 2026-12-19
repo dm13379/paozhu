@@ -148,11 +148,16 @@ void scan_timeout_list(std::list<std::weak_ptr<T>> &lst, std::mutex &mtx, unsign
                 lst.erase(iter++);
                 continue;
             }
-            if (peer->iserror || peer->iswait_exit)
+            // RPC 由收发方直接处理失败、摘除节点。扫描只读原子截止时间，
+            // 不和正在解析下一帧的线程共享普通的错误标志。
+            if constexpr (!std::is_same_v<T, rpc_client>)
             {
-                actions.push_back({peer, timeout_action::close_erase});
-                lst.erase(iter++);
-                continue;
+                if (peer->iserror || peer->iswait_exit)
+                {
+                    actions.push_back({peer, timeout_action::close_erase});
+                    lst.erase(iter++);
+                    continue;
+                }
             }
             if constexpr (std::is_same_v<T, websocket_client>)
             {
@@ -186,7 +191,10 @@ void scan_timeout_list(std::list<std::weak_ptr<T>> &lst, std::mutex &mtx, unsign
             bool expired             = (timeout_val < nowtimeid) && (!GuardZeroTimeout || timeout_val > 0);
             if (expired)
             {
-                peer->iswait_exit = true;
+                if constexpr (std::is_same_v<T, rpc_client>)
+                    actions.push_back({peer, timeout_action::close_erase});
+                else
+                    peer->iswait_exit = true;
             }
             ++iter;
         }
@@ -197,7 +205,10 @@ void scan_timeout_list(std::list<std::weak_ptr<T>> &lst, std::mutex &mtx, unsign
         {
             if (item.action == timeout_action::close_erase)
             {
-                item.peer->close_connect();
+                if constexpr (std::is_same_v<T, rpc_client>)
+                    item.peer->expire_if_due(nowtimeid);
+                else
+                    item.peer->close_connect();
             }
             else if constexpr (HasDur)
             {
@@ -281,7 +292,7 @@ void client_context::time_out_loop()
             unsigned int nowtimeid = timeid();
             scan_timeout_list<client, true, false>(timeout_lists, timeout_mutex, nowtimeid, fps);
             //rpc
-            scan_timeout_list<rpc_client, true, false>(rpc_timeout_lists, timeout_mutex, nowtimeid, fps);
+            scan_timeout_list<rpc_client, true, true>(rpc_timeout_lists, timeout_mutex, nowtimeid, fps);
             //socket
             scan_timeout_list<socket_client, true, false>(socket_timeout_lists, timeout_mutex, nowtimeid, fps);
             //websocket

@@ -4,6 +4,8 @@
 #include <asio.hpp>
 #include <asio/ssl.hpp>
 #include <asio/strand.hpp>
+#include <mutex>
+#include <optional>
 #include "request.h"
 #include "httppeer.h"
 
@@ -35,7 +37,7 @@ struct rpc_page_info_t
 class rpc_client : public std::enable_shared_from_this<rpc_client>
 {
   public:
-    void timeout(unsigned int t) { exptime = t; };
+    void timeout(unsigned int t) { exptime = static_cast<unsigned char>(t > 30 ? 30 : t); };
     unsigned int timeout() { return exptime; };
     void reset_timeout()
     {
@@ -60,6 +62,7 @@ class rpc_client : public std::enable_shared_from_this<rpc_client>
     ~rpc_client();
     void reset();
     void close_connect();
+    void expire_if_due(unsigned int now);
     void set_header(std::string_view name, std::string_view value);
     void set_host(std::string_view name);
     void set_url(std::string_view name);
@@ -132,10 +135,7 @@ class rpc_client : public std::enable_shared_from_this<rpc_client>
     std::string read_key;//read temp var in the header
     std::string read_value;
 
-    // [加固] 本响应头部 KV 段的统计，对齐 rpc_parse.cpp 服务端上限：
-    // 条数 / 总字节超限即按协议错误断连，防止恶意服务端用海量 / 超长头部把客户端撑爆。
-    // read_value 是纯内存 std::string，不像 body 那样 >64KB 落盘，必须显式封顶。
-    // 一次性请求每次都是新 rpc_client（成员默认 0 即可）；run_loop 路径（当前零调用）复用时需 reset。
+    // 每条响应独立计数，限制与 rpc_parse 一致。
     unsigned int kv_num         = 0;// 本响应 KV 段条数（上限 CONST_RPC_KV_MAX_ITEMS）
     unsigned long long kv_bytes = 0;// 本响应 KV 段累计字节（上限 CONST_RPC_KV_MAX_BYTES）
 
@@ -156,6 +156,33 @@ class rpc_client : public std::enable_shared_from_this<rpc_client>
 
     std::function<void(std::shared_ptr<rpc_client>)> dur_time_loop_fun                        = nullptr;
     std::function<asio::awaitable<void>(std::shared_ptr<rpc_client>)> async_dur_time_loop_fun = nullptr;
+
+  private:
+    bool has_size_ = false;
+    std::string connected_host_;
+    unsigned int connected_port_ = 0;
+    std::mutex deadline_mutex_;
+    std::optional<asio::ip::tcp::socket::native_handle_type> deadline_socket_;
+    std::atomic<bool> timed_out_ = false;
+
+    void arm_timeout();
+    void disarm_timeout();
+    void fail(std::string message);
+    bool reusable() const;
+    void prepare();
+    asio::ip::tcp::socket &new_socket();
+    void open();
+    asio::awaitable<void> async_open();
+    void exchange(bool tls, std::optional<std::string_view> request);
+    void consume(const unsigned char *buffer, unsigned int size, bool first);
+    void check_raw_io();
+
+    // 创建 awaitable 时即持有客户端，避免 co_spawn 首次恢复之前调用者已释放它。
+    asio::awaitable<bool> async_start(std::shared_ptr<rpc_client> self);
+    asio::awaitable<void> async_exchange(std::shared_ptr<rpc_client> self, bool tls, std::optional<std::string_view> request);
+    asio::awaitable<unsigned int> async_receive(std::shared_ptr<rpc_client> self, unsigned char *buffer, unsigned int size);
+    asio::awaitable<unsigned int> async_transmit(std::shared_ptr<rpc_client> self, std::string_view value);
+    asio::awaitable<void> async_loop(std::shared_ptr<rpc_client> self);
 };
 }// namespace http
 #endif
