@@ -61,10 +61,10 @@ def process(args, **kwargs):
 
 
 @contextlib.contextmanager
-def server(binary, work, env):
+def server(binary, work, env, ports):
     with socket.socket() as plain, socket.socket() as secure:
-        plain.bind((HOST, 0))
-        secure.bind((HOST, 0))
+        plain.bind((HOST, ports[0]))
+        secure.bind((HOST, ports[1]))
         tcp, tls = plain.getsockname()[1], secure.getsockname()[1]
     conf = work / "server.conf"
     # 配置读取器保留 CR，Windows 也要写 LF，否则证书文件名末尾会多一个字节。
@@ -103,11 +103,14 @@ upload_max_size = 16777216
                 if child.poll() is not None:
                     raise RuntimeError(f"paozhu 启动失败，退出码 {child.returncode}")
                 try:
-                    with socket.create_connection((HOST, tcp), timeout=2):
-                        pass
-                    with socket.create_connection((HOST, tls), timeout=2) as raw:
-                        with ctx.wrap_socket(raw, server_hostname=HOST):
-                            pass
+                    for port in (tcp, tls):
+                        with socket.create_connection((HOST, port), timeout=2) as raw:
+                            # Windows 动态端口繁忙时，监听启动前的环回探测可能连到自己。
+                            if raw.getsockname() == raw.getpeername():
+                                raise RuntimeError(f"TCP 自连接 {HOST}:{port}，请用 --ports 指定动态端口区间外的监听端口")
+                            if port == tls:
+                                with ctx.wrap_socket(raw, server_hostname=HOST):
+                                    pass
                     break
                 except ConnectionRefusedError:
                     if time.monotonic() >= deadline:
@@ -233,7 +236,7 @@ def run(args, work, out):
     for subdir in ("www", "temp", "log", "client/temp"):
         (work / subdir).mkdir(parents=True)
     if args.regression or args.experiments:
-        with server(args.bin / ("paozhu" + EXE), work, env) as (_, tcp, tls):
+        with server(args.bin / ("paozhu" + EXE), work, env, args.ports) as (_, tcp, tls):
             if args.regression:
                 command = [args.bin / ("rpc_regression" + EXE), f"http://{HOST}:{tcp}", f"https://{HOST}:{tls}"]
             else:
@@ -255,7 +258,7 @@ def run(args, work, out):
                            concurrency=concurrency, mode=mode, rate=args.rate, count=args.count,
                            warmup=args.warmup)
                 try:
-                    with server(binary / ("paozhu" + EXE), work, env) as (host, tcp, tls):
+                    with server(binary / ("paozhu" + EXE), work, env, args.ports) as (host, tcp, tls):
                         url = f"http://{HOST}:{tcp}" if protocol == "tcp" else f"https://{HOST}:{tls}"
                         command = [binary / ("rpc_bench" + EXE), url + "/rpc_bench_echo", mode,
                                    str(size), str(concurrency), str(args.rate), str(args.count), str(args.warmup)]
@@ -274,6 +277,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True, help="前台 paozhu 及工具所在目录")
     parser.add_argument("--baseline", type=Path, help="对照版本的可执行文件目录")
+    parser.add_argument("--ports", type=int, nargs=2, metavar=("TCP", "TLS"), default=(0, 0),
+                        help="默认由系统分配。高建连负载建议指定动态端口区间外的两个空闲端口")
     groups = parser.add_mutually_exclusive_group()
     groups.add_argument("--regression", action="store_true")
     groups.add_argument("--experiments", action="store_true")

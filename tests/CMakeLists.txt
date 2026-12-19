@@ -111,7 +111,12 @@ foreach(test_src IN LISTS test_cpp_files)
   endif()
 
   add_executable(${test_name} ${test_src})
-  target_link_libraries(${test_name} PRIVATE ${paozhu_test_common_libs})
+  if(test_name STREQUAL "test_request_views" AND TARGET paozhu_core)
+    # RPC 工具已编译完整框架，包含 httppeer 调用的会话、路由和视图实现。
+    target_link_libraries(${test_name} PRIVATE paozhu_core)
+  else()
+    target_link_libraries(${test_name} PRIVATE ${paozhu_test_common_libs})
+  endif()
   if(test_name STREQUAL "test_websocket_close")
     target_sources(${test_name} PRIVATE
       "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/ws_parser.cpp"
@@ -264,7 +269,8 @@ foreach(test_src IN LISTS test_cpp_files)
     endif()
   endif()
 
-  if(test_name MATCHES "^(test_request_views|test_router_views|test_http2_form_views)$")
+  if((test_name STREQUAL "test_request_views" AND NOT TARGET paozhu_core)
+     OR test_name MATCHES "^(test_router_views|test_http2_form_views)$")
     target_sources(${test_name} PRIVATE
       "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/httppeer.cpp"
       "${CMAKE_SOURCE_DIR}/vendor/httpserver/src/http_header.cpp"

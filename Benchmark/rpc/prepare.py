@@ -34,7 +34,7 @@ def main():
     if source.count(public) + source.count(local) != 1:
         parser.error("cannot identify the IPv4 listener in setupAcceptor")
     update(server, source.replace(public, local))
-    for path in ("CMakeLists.txt", "Benchmark/rpc/bench.cpp", "Benchmark/rpc/experiments.cpp",
+    for path in ("CMakeLists.txt", "tests/CMakeLists.txt", "Benchmark/rpc/bench.cpp", "Benchmark/rpc/experiments.cpp",
                  "Benchmark/rpc/profile.hpp", "tests/rpc/regression.cpp"):
         update(path, (ROOT / path).read_bytes())
     update("controller/src/rpc_bench_echo.cpp", (ROOT / "Benchmark/rpc/rpc_bench_echo.cpp").read_bytes())
