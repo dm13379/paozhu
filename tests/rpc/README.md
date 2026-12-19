@@ -1,5 +1,7 @@
 # 炮竹 RPC：基准与正确性验证
 
+查看[原型实验](EXPERIMENTS.md)、[原版与最终版对照](EXPERIMENTS.md#final)或[逐组测量数据](results.csv)。复现从[隔离构建](#隔离构建)和[运行与对照](#运行与对照)开始。
+
 工具使用真实的 `rpc_client`、`startup/main_docker.cpp` 和框架路由。URL 中的 `http` / `https` 只选择明文 TCP / TLS，传输的是炮竹二进制 RPC，不是 HTTP。**服务默认监听所有接口**；即使客户端只访问回环地址，也应在隔离主机或限制入站访问的防火墙后运行。
 
 ## 原版的一次调用（`bbe40894`）
@@ -22,7 +24,7 @@
 
 ## 隔离构建
 
-实测环境：Windows x64、Visual Studio 18 的 **x64 Developer PowerShell**、MSVC 19.52、CMake ≥ 3.21、Ninja、C++20 Release、仓库 `asio.zip`（Asio 1.39.0）。需 Git for Windows（含 Git Bash）、OpenSSL 3 命令行及开发库、zlib、Brotli、Python 和 `psutil` ≥ 6。在仓库根目录执行；以下用 pixi 从 conda-forge 准备依赖，初始化和安装只做一次：
+实测环境：Windows 10 x64 build 19045、i7-13645HX、MSVC 19.52.37032、C++20 Release、仓库 `asio.zip`（Asio 1.39.0）、OpenSSL 3.6.5、Python 3.12、psutil 7.2.2。在 Visual Studio 18 的 **x64 Developer PowerShell** 中从仓库根目录执行。需 Git for Windows（含 Git Bash）、CMake ≥ 3.21、Ninja 和 pixi；以下从 conda-forge 安装依赖，初始化和安装只做一次。只测主对照可略去 `mid`、`gather` 的准备、打补丁和构建。
 
 ```powershell
 $b = 'build/rpc/repro'
@@ -32,17 +34,18 @@ $prefix = (Resolve-Path "$b/env/.pixi/envs/default").Path
 $env:Path = "$prefix;$prefix\Library\bin;$env:Path"
 $base = 'bbe40894a1d58ef7947acca0bee297e956aac0eb'
 python tests/rpc/prepare.py "$b/src-old" --ref $base
-python tests/rpc/prepare.py "$b/src-new"
+python tests/rpc/prepare.py "$b/src-new" --ref 06ee7edf17
+python tests/rpc/prepare.py "$b/src-mid" --ref b1fb40a405
 python tests/rpc/prepare.py "$b/src-gather" --ref $base
 git apply --directory=build/rpc/repro/src-gather tests/rpc/server_gather.patch
-foreach ($v in 'old','new','gather') {
+foreach ($v in 'old','new','mid','gather') {
     $src = (Resolve-Path "$b/src-$v").Path
     cmake -S tests/rpc -B "$b/$v" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DPAOZHU_ROOT=$src" "-DCMAKE_PREFIX_PATH=$prefix/Library"
     cmake --build "$b/$v"
 }
 ```
 
-`prepare.py` 只在本仓库 `build/` 下创建新目录：归档指定提交，在副本中执行 `mini_project.sh`，恢复原测试控制器，加入测量路由并解压 Asio；CMake 用 `paozhu_pre` 生成声明和路由。不要在工作树执行裁剪脚本。省略 `--ref` 时以 HEAD 为底，覆盖工作区 RPC 相关文件；后续只更新这批文件可执行 `python tests/rpc/prepare.py "$b/src-new" --refresh` 再 `cmake --build "$b/new"`。不要刷新原版或补丁组。`gather` 仅把原版服务端响应头和正文改为一次双缓冲写，实验仍用原版客户端。
+`old` 是原版，`gather` 只给原版服务端打合写补丁；`mid` 无条件合写响应，`new` 是按容量决定是否合写的最终版，两者客户端相同。`prepare.py` 在本仓库 `build/` 下创建新目录，归档指定提交，在副本中执行 `mini_project.sh`，恢复原测试控制器，加入测量路由并解压 Asio；CMake 用 `paozhu_pre` 生成声明和路由。不要在工作树执行裁剪脚本。测当前工作区时，准备 `src-new` 省略 `--ref`，后续可用 `python tests/rpc/prepare.py "$b/src-new" --refresh` 同步 RPC 文件，再 `cmake --build "$b/new"`。不要刷新固定版本对照组。
 
 ## 运行与对照
 
@@ -54,10 +57,10 @@ if ($LASTEXITCODE -ne 0) { throw "rpc_checks 失败：$LASTEXITCODE" }
 & "$b/new/rpc_views.exe"
 if ($LASTEXITCODE -ne 0) { throw "rpc_views 失败：$LASTEXITCODE" }
 function Measure-Rpc($client, $server, $modes, $name) {
-    python tests/rpc/run.py --bench "$b/$client/rpc_bench.exe" --server "$b/$server/rpc_server.exe" --modes $modes --out "$b/$name.jsonl"
+    python tests/rpc/run.py --bench "$b/$client/rpc_bench.exe" --server "$b/$server/rpc_server.exe" --modes $modes --out "$b/$name.jsonl" @args
     if ($LASTEXITCODE -ne 0) { throw "$name 基准失败：$LASTEXITCODE" }
 }
-Measure-Rpc new new 'fresh,async,reuse,async-reuse' current
+Measure-Rpc new new 'fresh,async,reuse,async-reuse' final
 ```
 
 默认 `--count 256 --warmup 32 --repeat 1`。每轮覆盖明文和 TLS、64 / 16384 / 131072 字节、1 / 4 个 worker，共 12 种组合。每种组合的每个模式先由各 worker 冷启动一次，再由所有 worker 合计预热 32 次、测量 256 次。省略 `--modes` 只跑 `fresh,async`，上例另测两种复用模式。
@@ -68,17 +71,24 @@ Measure-Rpc new new 'fresh,async,reuse,async-reuse' current
 
 | 可选对照 | 单独执行的 PowerShell 命令 |
 | --- | --- |
-| 原版 | `Measure-Rpc old old 'fresh,async' baseline` |
-| 客户端原型 | `Measure-Rpc old old 'proto-new,proto-reuse,proto-gather' prototypes` |
-| 服务端双缓冲写 | `Measure-Rpc old gather 'proto-reuse' server-gather` |
-| 旧客户端、新服务端 | `Measure-Rpc old new 'fresh,async' old-to-new` |
-| 新客户端、旧服务端 | `Measure-Rpc new old 'fresh,async,reuse,async-reuse' new-to-old` |
-| 原版解析器 | `& "$b/old/rpc_bench.exe" parse 131072 10000` |
+| 原版含客户端原型 | `Measure-Rpc old old 'fresh,async,proto-new,proto-reuse,proto-gather' baseline` |
+| 主机名解析 | `Measure-Rpc old old proto-new named --host localhost --sizes 64 --workers 1 --count 128 --warmup 16` |
+| 服务端双缓冲写 | `Measure-Rpc old gather proto-reuse server-gather --repeat 2` |
+| 原版 CPU | `Measure-Rpc old old fresh cost-old --sizes 64 --workers 1 --count 1024 --warmup 64` |
+| 最终版 CPU | `Measure-Rpc new new 'reuse,async-reuse' cpu-final --sizes 64 --workers 1 --count 16384 --warmup 128` |
+| 大包协程复测 | `Measure-Rpc new new 'async,async-reuse' threshold --protocols http --sizes 131072 --workers 4 --count 1024 --warmup 64 --repeat 2` |
+| 大包同步复测首组 | `Measure-Rpc new new reuse large-1-new --protocols http --sizes 131072 --workers 4 --count 2048 --warmup 64` |
+| 旧客户端、新服务端 | `Measure-Rpc old new 'fresh,async' old-new --sizes '0,64,16384,65537,131072' --count 16 --warmup 4` |
+| 新客户端、旧服务端 | `Measure-Rpc new old 'fresh,async,reuse,async-reuse' new-old --sizes '0,64,16384,65537,131072' --count 16 --warmup 4` |
+| 长度和落盘边界 | `Measure-Rpc new new 'reuse,async-reuse' bounds --sizes '0,1,16384,16385,65535,65536,16777216,16777217' --workers 1 --count 2 --warmup 0` |
+| 解析器（`old` 和 `new` 分别运行） | `& "$b/old/rpc_bench.exe" parse 131072 6000`；另测 `parse 64 250000`、`parse 16384 50000` |
+
+`Measure-Rpc` 的第 3、4 个参数是模式列表、输出名，其余参数透传给 `run.py`。`writes-*`、`isolate-*`、`edge-*`、`large-*` 的版本顺序和参数见[实验记录](EXPERIMENTS.md)；每次切换服务端时也要换输出名。`isolate-*-new` 的服务端选 `mid`，`large-*-new` 选 `new`。
 
 - `rpc_checks URL` 验证请求/响应各切点、逐字节续传、定长/分块、同缓冲多帧、空与二进制正文、同步与协程共用连接、跨路由状态隔离、显式建连及对象释放。`run.py` 还通过 `faults.py` 明文代理调用 `rpc_checks URL fault KIND`：真实服务已响应后再延迟、丢弃、截断、追加字节、移除长度或保持静默，检查换连接及不重放。`rpc_views` 单独运行已有请求视图用例。跨版本用回显基准验证互通，不要求旧端通过针对原版缺陷的检查。
-- 直连已配置服务：`rpc_bench http[s]://HOST:PORT/rpc_bench_echo MODE BYTES WORKERS COUNT WARMUP`。`HOST` 仅限 `127.0.0.1` 或 `localhost`。`fresh` / `reuse` 调 `send`，`async` / `async-reuse` 调 `async_send`；每对模式中前者每次新建，后者每 worker 串行复用。原版单独运行 `Measure-Rpc old old 'reuse' stale` 可观察旧页校验失败。
-- **原型只与原型比。** `proto-new` 与 `proto-reuse` 比每次建连和复用；固定 `proto-reuse` 改 worker 数比串行和有界多连接，每连接最多一个在途请求；与 `proto-gather` 比请求拼接和分散写。服务端实验只比较 `prototypes` 中的 `proto-reuse` 与 `server-gather` 同条件行。原型使用独立同步收发和生产解析器，不是公开 API 的内部计时。
-- `rpc_bench parse BYTES COUNT` 只测内存响应（≤ 16 MiB）。每帧新建客户端，以真实响应头加 2048 字节正文分片比较 `current` 与读头后预留容量的 `reserve`。`parse_us` 为成功帧平均解析时间，分位数和分配只包围解析；整批 CPU 和墙钟还含换对象、校验。逐帧比对字节，`checksum` 只对应末帧。
+- 直连已配置服务：`rpc_bench http[s]://HOST:PORT/rpc_bench_echo MODE BYTES WORKERS COUNT WARMUP`。`HOST` 仅限 `127.0.0.1` 或 `localhost`。`fresh` / `reuse` 调 `send`，`async` / `async-reuse` 调 `async_send`；每对模式中前者每次新建，后者每 worker 串行复用。负对照 `Measure-Rpc old old reuse stale --protocols http --sizes 64 --workers 1 --count 3 --warmup 0` 会因旧页校验失败而报错。
+- **原型只与原型比。** `proto-new` 与 `proto-reuse` 比每次建连和复用；固定 `proto-reuse` 改 worker 数比串行和有界多连接，每连接最多一个在途请求；与 `proto-gather` 比请求拼接和分散写。原型使用独立同步收发和生产解析器，不是公开 API 的内部计时。
+- `rpc_bench parse BYTES COUNT` 只测内存响应（≤ 16 MiB）。每帧新建客户端，以真实响应头加 2048 字节正文分片比较 `current` 与读头后额外预留容量的 `reserve`；新版两组生产代码都会按需预留。`parse_us` 为成功帧平均解析时间，分位数和分配只包围解析；整批 CPU 和墙钟还含换对象、校验。逐帧比对字节，`checksum` 只对应末帧。
 
 ## JSONL 口径
 
