@@ -14,6 +14,12 @@
 
 **原版假成功。** 四条同步/协程、明文/TLS 发送路径只在 socket 指针为空时收发。第二次调用可能原样留下上次的 `isfinish` 和 `page`；显式建连只建连接，不发已编码的请求。示例直接取正文，不能用作成功判据。基准绕开只回显 `rawcontent` 的示例，使用隔离树中的 `/rpc_bench_echo`；每个客户端进程内跨阶段、跨 worker 分配唯一 `rid`，正文能容纳时也写入 ID 和二进制字节。必须完成且无错误、状态 200、类型正确、`x-rid` 唯一且匹配、`x-port` 合法且唯一、长度和全部字节匹配，才计入吞吐。空正文也校验 ID。
 
+## 新版客户端复用
+
+同一个 `rpc_client` 可以直接串行调用 `send()` 或 `co_await async_send()`，无需预先建连。等上一次调用结束并取走响应，再准备下一次请求；同一对象不支持重叠事务。独立请求之间可调用 `reset()` 清除参数、类型、正文和响应，保留连接、目标、回调和超时设置。
+
+只有成功收完整帧且边界明确时才能复用连接。超时、断连或响应边界不明时，客户端关闭连接，不自动重放请求；调用失败不代表服务端没有执行。用裸读写接口操作过连接后，下一次高层整帧调用另建连接。
+
 ## 隔离构建
 
 实测环境：Windows x64、Visual Studio 18 的 **x64 Developer PowerShell**、MSVC 19.52、CMake ≥ 3.21、Ninja、C++20 Release、仓库 `asio.zip`（Asio 1.39.0）。需 Git for Windows（含 Git Bash）、OpenSSL 3 命令行及开发库、zlib、Brotli、Python 和 `psutil` ≥ 6。在仓库根目录执行；以下用 pixi 从 conda-forge 准备依赖，初始化和安装只做一次：
@@ -40,25 +46,37 @@ foreach ($v in 'old','new','gather') {
 
 ## 运行与对照
 
-`run.py` 在临时目录配置两个动态端口、临时 CA 和服务证书，启动真实服务并在退出时清理。`--checks` 始终跑明文和 TLS；`--bench` 必须指定 `--out`，会覆盖同名 JSONL。以下函数按**客户端、服务端**顺序组合二进制，示例的请求数是每阶段总量，不是每个 worker 的数量。
+`run.py` 在临时目录配置两个动态端口、临时 CA 和服务证书，启动真实服务并在退出时清理。`--checks` 始终跑明文和 TLS；`--bench` 必须指定 `--out`，会覆盖同名 JSONL。以下命令运行正确性检查和**一轮**新版客户端、服务端验证。`Measure-Rpc` 的前两个参数依次是客户端、服务端版本。
 
 ```powershell
 python tests/rpc/run.py --server "$b/new/rpc_server.exe" --checks "$b/new/rpc_checks.exe"
+if ($LASTEXITCODE -ne 0) { throw "rpc_checks 失败：$LASTEXITCODE" }
 & "$b/new/rpc_views.exe"
+if ($LASTEXITCODE -ne 0) { throw "rpc_views 失败：$LASTEXITCODE" }
 function Measure-Rpc($client, $server, $modes, $name) {
-    python tests/rpc/run.py --bench "$b/$client/rpc_bench.exe" --server "$b/$server/rpc_server.exe" --modes $modes --protocols 'http,https' --sizes '64,16384,131072' --workers '1,4' --count 200 --warmup 20 --repeat 1 --out "$b/$name.jsonl"
+    python tests/rpc/run.py --bench "$b/$client/rpc_bench.exe" --server "$b/$server/rpc_server.exe" --modes $modes --out "$b/$name.jsonl"
+    if ($LASTEXITCODE -ne 0) { throw "$name 基准失败：$LASTEXITCODE" }
 }
-Measure-Rpc old old 'fresh,async' baseline
 Measure-Rpc new new 'fresh,async,reuse,async-reuse' current
-Measure-Rpc old old 'proto-new,proto-reuse,proto-gather' prototypes
-Measure-Rpc old gather 'proto-reuse' server-gather
-Measure-Rpc old new 'fresh,async' old-to-new
-Measure-Rpc new old 'fresh,async,reuse,async-reuse' new-to-old
-& "$b/old/rpc_bench.exe" parse 131072 10000
 ```
 
+默认 `--count 256 --warmup 32 --repeat 1`。每轮覆盖明文和 TLS、64 / 16384 / 131072 字节、1 / 4 个 worker，共 12 种组合。每种组合的每个模式先由各 worker 冷启动一次，再由所有 worker 合计预热 32 次、测量 256 次。省略 `--modes` 只跑 `fresh,async`，上例另测两种复用模式。
+
+**Windows 端口预算。** 单轮仅 `fresh` 和 `async` 两种逐次重连模式就需新建 6972 条连接，另需为服务探测、复用模式和其他进程留出余量。关闭连接后，`TIME_WAIT` 仍会占用系统资源。动态端口范围为 16384 个的 Windows 主机上，连续跑矩阵时曾出现 16434 条 `TIME_WAIT` 记录并伴随冷启动建连失败；记录数不等于已占用的不同端口数。
+
+对照组请**逐组运行**。先用 `netsh int ipv4 show dynamicport tcp` 查看端口范围，用 PowerShell 的 `@(Get-NetTCPConnection -State TimeWait).Count` 观察积压；等记录回落、可用端口充足后再开下一组。高负载可直接给 `run.py` 指定 `--count`、`--warmup` 和 `--repeat`，但轮间不会自动等待；资源不足时缩小矩阵或分轮运行，不必修改系统或生产配置。驱动不重试失败请求，失败不计入成功样本或有效吞吐；运行失败返回非零，保留已写出的记录，不把残缺矩阵当作完整对照。
+
+| 可选对照 | 单独执行的 PowerShell 命令 |
+| --- | --- |
+| 原版 | `Measure-Rpc old old 'fresh,async' baseline` |
+| 客户端原型 | `Measure-Rpc old old 'proto-new,proto-reuse,proto-gather' prototypes` |
+| 服务端双缓冲写 | `Measure-Rpc old gather 'proto-reuse' server-gather` |
+| 旧客户端、新服务端 | `Measure-Rpc old new 'fresh,async' old-to-new` |
+| 新客户端、旧服务端 | `Measure-Rpc new old 'fresh,async,reuse,async-reuse' new-to-old` |
+| 原版解析器 | `& "$b/old/rpc_bench.exe" parse 131072 10000` |
+
 - `rpc_checks URL` 验证请求/响应各切点、逐字节续传、定长/分块、同缓冲多帧、空与二进制正文、同步与协程共用连接、跨路由状态隔离、显式建连及对象释放。`run.py` 还通过 `faults.py` 明文代理调用 `rpc_checks URL fault KIND`：真实服务已响应后再延迟、丢弃、截断、追加字节、移除长度或保持静默，检查换连接及不重放。`rpc_views` 单独运行已有请求视图用例。跨版本用回显基准验证互通，不要求旧端通过针对原版缺陷的检查。
-- 直连已配置服务：`rpc_bench http[s]://HOST:PORT/rpc_bench_echo MODE BYTES WORKERS COUNT WARMUP`。`HOST` 仅限 `127.0.0.1` 或 `localhost`。`fresh` / `reuse` 调 `send`，`async` / `async-reuse` 调 `async_send`；前者每次新建，后者每 worker 串行复用。原版单独运行 `Measure-Rpc old old 'reuse' stale` 可观察旧页校验失败；失败返回非零，不能把残缺矩阵当性能数据。
+- 直连已配置服务：`rpc_bench http[s]://HOST:PORT/rpc_bench_echo MODE BYTES WORKERS COUNT WARMUP`。`HOST` 仅限 `127.0.0.1` 或 `localhost`。`fresh` / `reuse` 调 `send`，`async` / `async-reuse` 调 `async_send`；每对模式中前者每次新建，后者每 worker 串行复用。原版单独运行 `Measure-Rpc old old 'reuse' stale` 可观察旧页校验失败。
 - **原型只与原型比。** `proto-new` 与 `proto-reuse` 比每次建连和复用；固定 `proto-reuse` 改 worker 数比串行和有界多连接，每连接最多一个在途请求；与 `proto-gather` 比请求拼接和分散写。服务端实验只比较 `prototypes` 中的 `proto-reuse` 与 `server-gather` 同条件行。原型使用独立同步收发和生产解析器，不是公开 API 的内部计时。
 - `rpc_bench parse BYTES COUNT` 只测内存响应（≤ 16 MiB）。每帧新建客户端，以真实响应头加 2048 字节正文分片比较 `current` 与读头后预留容量的 `reserve`。`parse_us` 为成功帧平均解析时间，分位数和分配只包围解析；整批 CPU 和墙钟还含换对象、校验。逐帧比对字节，`checksum` 只对应末帧。
 

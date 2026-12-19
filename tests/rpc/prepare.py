@@ -16,7 +16,7 @@ HANDLER = "controller/src/test_rpc_handle.cpp"
 
 def sync_rpc(tree):
     framework = ROOT / "vendor/httpserver"
-    sources = [ROOT / HANDLER]
+    sources = [ROOT / HANDLER, framework / "src/rpc_response.cpp"]
     for stem in ("http_rpcclient", "rpc_parse", "client_context", "server"):
         sources.extend((framework / f"src/{stem}.cpp", framework / f"include/{stem}.h"))
     # Private RPC headers can be introduced next to either the .cpp or the public header.

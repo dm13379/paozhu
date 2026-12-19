@@ -63,7 +63,7 @@ def _connection(listener, upstream, seen):
                         and int(headers[b"x-port"]) == server.getsockname()[1] and echoed == body):
                     raise AssertionError(f"real server did not echo request {rid!r}")
 
-                if fault == "timeout":
+                if fault in ("timeout", "timeout-sync"):
                     return  # Keep both sockets open until the client's shared scanner closes it.
                 if fault == "delay":
                     time.sleep(0.1)
@@ -97,7 +97,7 @@ def run(checks_path, url, env):
         raise ValueError("faults require http://127.0.0.1:PORT/rpc_bench_echo")
     upstream = (target.hostname, target.port)
     seen = set()
-    for kind in ("delay", "drop", "disconnect", "extra", "ambiguous", "timeout"):
+    for kind in ("delay", "drop", "disconnect", "extra", "ambiguous", "timeout", "timeout-sync"):
         with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(_DEADLINE)
             proxy = f"http://127.0.0.1:{listener.getsockname()[1]}{target.path}"

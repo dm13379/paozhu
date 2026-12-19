@@ -232,6 +232,18 @@ asio::awaitable<void> check_calls(std::string_view url)
     while (!lifetime.expired() && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     require(lifetime.expired(), "completed client still retained");
+
+    client = std::make_shared<Client>();
+    require(co_await client->async_connect(url, 5), "explicit async RPC connect failed");
+    require(client->sslsock || client->sock, "async_connect did not open a socket");
+    port             = (client->sslsock ? client->sslsock->next_layer() : *client->sock).local_endpoint().port();
+    const auto first = binary("210");
+    prepare(*client, "210", first);
+    co_await client->async_send();
+    require(echo(*client, "210", first) == port, "async_send replaced the explicit connection");
+    prepare(*client, "211", {});
+    client->send();
+    require(echo(*client, "211", {}) == port, "send replaced the async connection");
 }
 
 void check_server(std::string_view url)
@@ -290,13 +302,14 @@ void check_server(std::string_view url)
 
 asio::awaitable<void> check_fault(std::string_view url, std::string_view kind)
 {
-    constexpr std::array<std::string_view, 6> kinds{"delay", "timeout", "drop", "disconnect", "extra", "ambiguous"};
+    constexpr std::array<std::string_view, 7> kinds{"delay", "timeout", "drop", "disconnect", "extra", "ambiguous", "timeout-sync"};
     const auto found = std::find(kinds.begin(), kinds.end(), kind);
     require(found != kinds.end(), "unknown proxy fault");
-    const auto base = 400 + 10 * (found - kinds.begin());
-    auto client     = std::make_shared<Client>();
+    const auto base    = 400 + 10 * (found - kinds.begin());
+    const bool timeout = kind == "timeout" || kind == "timeout-sync";
+    auto client        = std::make_shared<Client>();
     client->set_url(url);
-    if (kind == "timeout" || kind == "delay")
+    if (timeout || kind == "delay")
         client->timeout(1);
     auto rid  = std::to_string(base + 1);
     auto body = binary(rid);
@@ -307,7 +320,7 @@ asio::awaitable<void> check_fault(std::string_view url, std::string_view kind)
     rid  = std::to_string(base + 2);
     body = binary(rid);
     prepare(*client, rid, body);
-    if (kind == "disconnect" || kind == "extra")
+    if (kind == "disconnect" || kind == "extra" || kind == "timeout-sync")
         client->send();
     else
         co_await client->async_send();
@@ -315,6 +328,8 @@ asio::awaitable<void> check_fault(std::string_view url, std::string_view kind)
         require(echo(*client, rid, body) == port, "fault applied to the wrong connection");
     else
         require(client->iserror, "incomplete or unframed response accepted");
+    if (timeout)
+        require(!client->isfinish && client->ec == asio::error::timed_out, "RPC read did not end with a timeout");
 
     rid  = std::to_string(base + 3);
     body = binary(rid);
