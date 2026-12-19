@@ -55,6 +55,7 @@ option(ENABLE_WEBSOCKETS_CLIENT "Enable framework WebSocket long-connect client 
 option(ENABLE_SOCKETS_CLIENT "Enable framework bare TCP Socket long-connect client support" ON)
 option(ENABLE_MQTT_CLIENT "Enable framework MQTT broker long-connect client support" ON)
 option(ENABLE_TESTS "Build test executables in tests/" OFF)
+option(ENABLE_RPC_TOOLS "Build the native RPC benchmark, experiments and regression tools" OFF)
 
 
 # Sanitizer switches. ASan is enabled automatically for Debug builds (see target_compile_options below), so:
@@ -369,10 +370,7 @@ else()
       ${CMAKE_CURRENT_SOURCE_DIR}/startup/main_dev.cpp>)
 endif()
 
-add_executable(paozhu
-  ${paozhu_main_src}
-  ${paozhu_srcs}
-)
+add_executable(paozhu ${paozhu_main_src})
 
 # ---- Compile definitions & common options ----
 target_compile_definitions(paozhu PRIVATE ASIO_STANDALONE)
@@ -810,6 +808,27 @@ if(UNIX)
     target_link_libraries(paozhu PRIVATE m dl)
   endif()
   target_link_libraries(paozhu_cli PRIVATE Threads::Threads)
+endif()
+
+if(ENABLE_RPC_TOOLS)
+  # 仅替换 main，四个可执行文件共用同一批框架、路由和控制器对象。
+  add_library(paozhu_core OBJECT ${paozhu_srcs})
+  add_dependencies(paozhu_core paozhu_codegen)
+  target_include_directories(paozhu_core PUBLIC "$<TARGET_PROPERTY:paozhu,INCLUDE_DIRECTORIES>")
+  target_compile_definitions(paozhu_core PUBLIC "$<TARGET_PROPERTY:paozhu,COMPILE_DEFINITIONS>")
+  target_compile_options(paozhu_core PUBLIC "$<TARGET_PROPERTY:paozhu,COMPILE_OPTIONS>")
+  target_link_libraries(paozhu_core PUBLIC "$<TARGET_PROPERTY:paozhu,LINK_LIBRARIES>")
+  target_link_options(paozhu_core INTERFACE "$<TARGET_PROPERTY:paozhu,LINK_OPTIONS>")
+  target_sources(paozhu PRIVATE $<TARGET_OBJECTS:paozhu_core>)
+
+  add_executable(rpc_bench Benchmark/rpc/bench.cpp)
+  add_executable(rpc_experiments Benchmark/rpc/experiments.cpp)
+  add_executable(rpc_regression tests/rpc/regression.cpp)
+  foreach(tool IN ITEMS rpc_bench rpc_experiments rpc_regression)
+    target_link_libraries(${tool} PRIVATE paozhu_core)
+  endforeach()
+else()
+  target_sources(paozhu PRIVATE ${paozhu_srcs})
 endif()
 
 # ---- Install config files (Unix only, opt-in) ----
